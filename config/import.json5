@@ -70,4 +70,12 @@
   // within this many seconds of it (the app asked to stop a run it was about
   // to start), and no later one.
   cancel_hold_seconds: 10,
+
+  // While an import runs, how far it got is written to the state directory
+  // at its start, at the start of the text and media phases and then at most
+  // this often:
+  // an app ended without a clean stop (swiped away, killed by the system, a
+  // crash) opens on an import that stopped, with what waits, and the next
+  // run continues from there.
+  keep_progress_seconds: 30,
 }

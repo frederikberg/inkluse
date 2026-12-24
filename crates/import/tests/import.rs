@@ -234,6 +234,94 @@ fn a_run_cancelled_at_any_phase_is_continued_by_the_next_to_the_same_archive() {
     });
 }
 
+/// Ends the process the run is in, as far as the run can tell: a panic once
+/// `phase` reports `done` steps, caught by the test.
+struct EndAt {
+    phase: Phase,
+    done: u64,
+}
+
+impl inkluse_import::Listener for EndAt {
+    fn progress(&self, p: inkluse_import::Progress) {
+        if p.phase == self.phase && p.done >= self.done {
+            panic!("the process ends at {:?}", self.phase);
+        }
+    }
+}
+
+#[test]
+fn a_run_whose_process_ends_at_any_phase_is_said_as_stopped_and_continued_to_the_same_archive() {
+    let want = reference();
+    let ends = [
+        (Phase::Resume, 0),
+        (Phase::Learn, 0),
+        (Phase::Pick, 0),
+        (Phase::Authenticate, 0),
+        (Phase::Scan, 0),
+        (Phase::Text, 0),
+        (Phase::Media, 0),
+        (Phase::Media, 2),
+        (Phase::Close, 0),
+    ];
+    std::thread::scope(|scope| {
+        for (phase, done) in ends {
+            let want = &want;
+            scope.spawn(move || {
+                let mut w = World::with(
+                    Vault::Folder,
+                    Profile::standard(),
+                    &[("keep_progress_seconds", 0.into())],
+                );
+                let one = w.night(1, &CHANGES, Shape::Complete);
+                let end = EndAt { phase, done };
+                let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    w.run_with(&end, IMPORT)
+                }));
+                assert!(ended.is_err(), "{phase:?} {done}");
+
+                // The app is opened again.
+                w.restart();
+                let s = w.importer.status(inkluse_client::now_ms()).unwrap();
+                assert_eq!(
+                    (s.last_result, s.reason, s.notify.needs_you),
+                    (Some(RunResult::Unfinished), Some(Reason::Cancelled), None),
+                    "ended at {phase:?} {done}"
+                );
+                assert!(s.notify.not_running_at_ms.is_some(), "{phase:?} {done}");
+                if (phase, done) == (Phase::Media, 2) {
+                    // The text is through; the media still to go waits.
+                    let on_phone: u64 = one
+                        .attachments
+                        .iter()
+                        .filter(|a| a.local_key.is_some())
+                        .map(|a| a.size)
+                        .sum();
+                    assert_eq!(s.waiting.messages, 0);
+                    assert!(
+                        s.waiting.media_bytes > 0 && s.waiting.media_bytes < on_phone,
+                        "{:?} of {on_phone}",
+                        s.waiting
+                    );
+                    assert!(s.source_clock_ms.is_some());
+                }
+
+                let next = w.run(IMPORT);
+                assert_eq!(
+                    next.result,
+                    RunResult::Ok,
+                    "after {phase:?} {done}: {next:?}"
+                );
+                let a = w.archive();
+                assert!(a.findings_clean(), "{phase:?} {done}");
+                assert_eq!(content(&a), *want, "after an end at {phase:?} {done}");
+                let s = w.importer.status(inkluse_client::now_ms()).unwrap();
+                assert_eq!((s.last_result, s.reason), (Some(RunResult::Ok), None));
+                assert_eq!(s.waiting, inkluse_import::Waiting::default());
+            });
+        }
+    });
+}
+
 #[test]
 fn a_connection_or_process_dropped_at_any_write_ends_in_the_same_archive() {
     let want = reference();

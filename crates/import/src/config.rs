@@ -32,6 +32,7 @@ pub struct Config {
     pub notify_repeat_hours: i64,
     pub setup_reminder_hours: i64,
     pub cancel_hold_seconds: u64,
+    pub keep_progress_seconds: u64,
 }
 
 impl Config {
@@ -63,6 +64,11 @@ impl Config {
     /// reminded of.
     pub fn setup_reminder(&self) -> i64 {
         self.setup_reminder_hours * 3_600_000
+    }
+
+    /// How often a run that goes on writes how far it got.
+    pub fn keep_progress(&self) -> Duration {
+        Duration::from_secs(self.keep_progress_seconds)
     }
 
     pub fn seal_reserve(&self) -> Duration {
