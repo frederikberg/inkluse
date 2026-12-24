@@ -1596,7 +1596,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "clap",
  "inkluse-client",
@@ -1621,7 +1621,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-client"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "inkluse-client",
  "inkluse-core",
@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
@@ -1662,7 +1662,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-e2e"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "clap",
  "inkluse-client",
@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-fixtures"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "futures",
  "inkluse-client",
@@ -1697,7 +1697,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-import"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "inkluse-client",
  "inkluse-core",
@@ -1718,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-mobile"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "inkluse-client",
  "inkluse-core",
@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-model"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "inkluse-core",
  "inkluse-fixtures",
@@ -1752,7 +1752,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-replica"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "inkluse-client",
  "inkluse-core",
@@ -1770,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "inkluse-signal-backup"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aes",
  "cbc",

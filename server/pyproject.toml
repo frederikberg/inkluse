@@ -1,6 +1,6 @@
 [project]
 name = "inkluse-vault"
-version = "0.2.1"
+version = "0.2.2"
 description = "Inkluse vault: a multi-tenant store for sealed Signal archives"
 requires-python = ">=3.15"
 license = "AGPL-3.0-only"
