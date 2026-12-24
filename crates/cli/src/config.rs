@@ -34,6 +34,7 @@ struct File {
     timeout_seconds: u64,
     clocks: Clocks,
     limits: Limits,
+    operator: Operator,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +55,14 @@ pub struct Limits {
     pub sql_rows: usize,
     pub sql_seconds: u64,
     pub media_bytes: u64,
+}
+
+/// The defaults of `inkluse operator invite`.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Operator {
+    pub invite_quota: String,
+    pub invite_days: u32,
 }
 
 /// The keys the written file may hold.
@@ -90,6 +99,7 @@ pub struct Config {
     pub timeout: Duration,
     pub thresholds: Thresholds,
     pub limits: Limits,
+    pub operator: Operator,
 }
 
 /// `~/` at the start of a path is the home directory.
@@ -202,6 +212,7 @@ impl Config {
                 skew_ms: f.clocks.skew_minutes * 60_000,
             },
             limits: f.limits,
+            operator: f.operator,
         })
     }
 

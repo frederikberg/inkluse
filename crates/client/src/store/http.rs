@@ -165,6 +165,163 @@ pub fn list_tenants(
         .collect()
 }
 
+/// A new invite code (operation createInvite); the vault shows it only once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Invite {
+    pub code: String,
+    pub expires_at_ms: i64,
+}
+
+/// One archive as the vault's operator sees it (operation adminListTenants).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdminTenant {
+    pub owner_anchor: OwnerAnchor,
+    pub tenant: [u8; 16],
+    pub created_at_ms: i64,
+    pub used_bytes: u64,
+    pub quota_bytes: u64,
+}
+
+/// One JSON request to an operator route of the vault at `base_url`, as the
+/// caller of `tokens`; the answer, whatever its status.
+fn operator_call(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<Answer> {
+    let agent = agent(timeout);
+    let url = format!("{}{path}", base_url.trim_end_matches('/'));
+    let body = body.map(|b| b.to_string());
+    let resp = send_signed(
+        tokens,
+        &Patience::default(),
+        |auth| match (method, &body) {
+            ("GET", None) => auth.apply(agent.get(&url)).call(),
+            ("POST", Some(b)) => auth
+                .apply(agent.post(&url))
+                .header("Content-Type", JSON)
+                .send(b.as_bytes()),
+            ("PATCH", Some(b)) => auth
+                .apply(agent.patch(&url))
+                .header("Content-Type", JSON)
+                .send(b.as_bytes()),
+            _ => unreachable!("request shapes of the operator routes"),
+        },
+        transport,
+    )?;
+    read_answer(resp)
+}
+
+/// Creates an invite code for one new archive with `quota_bytes`, valid
+/// until `expires_at_ms` (operation createInvite, operator).
+pub fn create_invite(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+    quota_bytes: u64,
+    expires_at_ms: i64,
+    note: Option<&str>,
+) -> Result<Invite> {
+    #[derive(Deserialize)]
+    struct Created {
+        code: String,
+        expires_at: i64,
+    }
+    let mut body = serde_json::json!({"quota_bytes": quota_bytes, "expires_at": expires_at_ms});
+    if let Some(n) = note {
+        body["note"] = n.into();
+    }
+    let a = operator_call(
+        base_url,
+        tokens,
+        timeout,
+        "POST",
+        "/api/v1/admin/invites",
+        Some(&body),
+    )?;
+    if a.status != 201 {
+        return Err(a.error());
+    }
+    let c: Created = a.json()?;
+    Ok(Invite {
+        code: c.code,
+        expires_at_ms: c.expires_at,
+    })
+}
+
+/// Every archive of the vault with its usage and quota (operation
+/// adminListTenants, operator).
+pub fn admin_tenants(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+) -> Result<Vec<AdminTenant>> {
+    #[derive(Deserialize)]
+    struct Item {
+        owner_anchor: String,
+        tenant: String,
+        created_at: i64,
+        used_bytes: u64,
+        quota_bytes: u64,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        tenants: Vec<Item>,
+    }
+    let a = operator_call(
+        base_url,
+        tokens,
+        timeout,
+        "GET",
+        "/api/v1/admin/tenants",
+        None,
+    )?;
+    if a.status != 200 {
+        return Err(a.error());
+    }
+    let list: List = a.json()?;
+    list.tenants
+        .into_iter()
+        .map(|t| {
+            Ok(AdminTenant {
+                owner_anchor: inkluse_core::text::hex_decode(&t.owner_anchor)?
+                    .try_into()
+                    .map_err(|_| Error::Protocol("an owner anchor is not 64 bytes".into()))?,
+                tenant: hex16(&t.tenant, "tenant id")?,
+                created_at_ms: t.created_at,
+                used_bytes: t.used_bytes,
+                quota_bytes: t.quota_bytes,
+            })
+        })
+        .collect()
+}
+
+/// Sets the quota of the archive anchored at `oa` (operation
+/// adminUpdateTenant, operator).
+pub fn set_quota(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+    oa: &OwnerAnchor,
+    quota_bytes: u64,
+) -> Result<()> {
+    let a = operator_call(
+        base_url,
+        tokens,
+        timeout,
+        "PATCH",
+        &format!("/api/v1/admin/tenants/{}", hex_encode(oa)),
+        Some(&serde_json::json!({ "quota_bytes": quota_bytes })),
+    )?;
+    match a.status {
+        204 => Ok(()),
+        _ => Err(a.error()),
+    }
+}
+
 /// The issuer and subject of a JWT bearer token, read without verifying it:
 /// what an owner-signed claim names (format.md §9.2).
 pub fn token_identity(token: &str) -> Result<(String, String)> {

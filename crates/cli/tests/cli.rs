@@ -110,6 +110,7 @@ fn help_lists_the_command_set() {
         "import",
         "signal-key",
         "debug",
+        "operator",
     ]
     .into();
     assert_eq!(commands, want);
@@ -1141,4 +1142,141 @@ fn init_over_http_presents_the_invite_and_purge_deletes_the_archive() {
     assert_eq!(code, 0, "{purged}");
     assert_eq!(purged["purged"], true);
     assert!(!mock.exists(), "the vault deleted the archive");
+}
+
+#[test]
+fn an_operator_invites_sees_every_archive_and_sets_a_quota_and_nobody_else_does() {
+    let base = tempfile::tempdir().unwrap();
+    let token = token_for("https://issuer.example", "operator-subject");
+    let mock =
+        MockVault::start_unclaimed(&base.path().join("vault"), &token, Gate::Unauthorized).unwrap();
+    let tokens = base.path().join("token");
+    std::fs::write(&tokens, &token).unwrap();
+    let operator = Env::new(&format!(
+        "vault = \"{}\"\ntoken_from = \"file:{}\"\n",
+        mock.url(),
+        tokens.display()
+    ));
+
+    // A sign-in the vault does not list as an operator gets its refusal in one line.
+    let (code, _, err) = operator.run(&["operator", "archives"]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(err.trim().lines().count(), 1, "{err}");
+    assert!(
+        err.contains("operator-subject is not one of its operators"),
+        "{err}"
+    );
+    let (code, doc) = operator.json(&["operator", "invite"]);
+    assert_eq!((code, &doc["error"]["code"]), (1, &json!("error")));
+    assert!(mock.invites().is_empty());
+
+    mock.make_operator("operator-subject");
+    let (code, listed) = operator.json(&["operator", "archives"]);
+    assert_eq!((code, &listed["archives"]), (0, &json!([])), "{listed}");
+
+    // A code to a sink, with the quota, validity and note asked for.
+    let sent = operator.path("invite");
+    let (code, made) = operator.json(&[
+        "operator",
+        "invite",
+        "--quota",
+        "2 GiB",
+        "--days",
+        "3",
+        "--note",
+        "for Anna",
+        "--to",
+        &format!("file:{}", sent.display()),
+    ]);
+    assert_eq!(code, 0, "{made}");
+    let minted = mock.invites();
+    assert_eq!(minted.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(&sent).unwrap().trim(),
+        minted[0].code
+    );
+    assert_eq!(minted[0].quota_bytes, 2 << 30);
+    assert_eq!(minted[0].note.as_deref(), Some("for Anna"));
+    assert_eq!(made["quota_bytes"], json!(2_u64 << 30));
+    assert_eq!(made["expires_at_ms"], json!(minted[0].expires_at_ms));
+    let days = (minted[0].expires_at_ms - inkluse_client::now_ms()) as f64 / 86_400_000.0;
+    assert!((2.99..=3.0).contains(&days), "{days}");
+    assert!(
+        !made.to_string().contains(&minted[0].code),
+        "the code stays out of the document"
+    );
+
+    // Without --to the code is alone on standard output, with the defaults of config/cli.toml.
+    let (code, out, err) = operator.run(&["operator", "invite"]);
+    assert_eq!(code, 0, "{err}");
+    let minted = mock.invites();
+    assert_eq!(out, format!("{}\n", minted[1].code));
+    assert_eq!(minted[1].quota_bytes, 50 << 30);
+    assert!(err.contains("quota: 50 GiB"), "{err}");
+
+    for bad in [
+        vec!["operator", "invite", "--quota", "lots"],
+        vec!["operator", "invite", "--days", "0"],
+        vec!["operator", "quota", "00", "1 GiB"],
+    ] {
+        let (code, _, err) = operator.run(&bad);
+        assert_eq!(code, 2, "{bad:?}: {err}");
+    }
+    assert_eq!(mock.invites().len(), 2, "a refused command makes no code");
+
+    // The code creates an archive with its quota, once.
+    let owner = Env::new(&format!(
+        "vault = \"{}\"\ntoken_from = \"file:{}\"\n",
+        mock.url(),
+        tokens.display()
+    ));
+    let key = owner.path("archive-key");
+    let (code, init) = owner.json(&[
+        "init",
+        "--archive-key-to",
+        &format!("file:{}", key.display()),
+        "--invite-from",
+        &format!("file:{}", sent.display()),
+    ]);
+    assert_eq!(code, 0, "{init}");
+    assert!(mock.invites()[0].used);
+    let oa: [u8; 64] = decode(
+        TextKind::OwnerAnchor,
+        init["owner_anchor"].as_str().unwrap(),
+    )
+    .unwrap()
+    .as_slice()
+    .try_into()
+    .unwrap();
+    let archive = inkluse_core::text::hex_encode(&inkluse_core::keys::tenant_id(&oa));
+
+    let (code, listed) = operator.json(&["operator", "archives"]);
+    assert_eq!(code, 0, "{listed}");
+    let row = &listed["archives"][0];
+    assert_eq!(listed["archives"].as_array().unwrap().len(), 1);
+    assert_eq!(row["archive"], json!(archive));
+    assert_eq!(row["owner_anchor"], init["owner_anchor"]);
+    assert_eq!(row["quota_bytes"], json!(2_u64 << 30));
+    let (_, table, _) = operator.run(&["operator", "archives"]);
+    assert!(
+        table.lines().nth(1).unwrap().contains("2 GiB") && table.contains(&archive),
+        "{table}"
+    );
+
+    let (code, set) = operator.json(&["operator", "quota", &archive, "5 GiB"]);
+    assert_eq!(code, 0, "{set}");
+    assert_eq!(mock.quota(), 5 << 30);
+    assert_eq!(set["archive"]["quota_bytes"], json!(5_u64 << 30));
+    let by_anchor = init["owner_anchor"].as_str().unwrap();
+    assert_eq!(
+        operator
+            .json(&["operator", "quota", by_anchor, "6000000000"])
+            .0,
+        0
+    );
+    assert_eq!(mock.quota(), 6_000_000_000);
+
+    // A folder vault has no operator.
+    let folder = Env::new(&format!("vault = {}\n", q(&base.path().join("folder"))));
+    assert_eq!(folder.run(&["operator", "archives"]).0, 2);
 }

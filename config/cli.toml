@@ -79,3 +79,10 @@ sql_rows = 10000
 sql_seconds = 30
 # Largest attachment `media get` writes.
 media_bytes = 1073741824
+
+[operator]
+# What `inkluse operator invite` gives an invite code unless --quota and
+# --days say otherwise: the new archive's quota (bytes, or a size such as
+# "500 MB" or "50 GiB"), and the days the code is valid before it is used.
+invite_quota = "50 GiB"
+invite_days = 14

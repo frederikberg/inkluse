@@ -8,7 +8,9 @@
 //! valid `createTenant` also decides which owner anchor the tenant has. A
 //! `purgeTenant` that a stored purge statement allows deletes the tenant. A
 //! token that is a JWT names the caller's subject; any other accepted token is
-//! the subject `mock-subject`.
+//! the subject `mock-subject`. A subject made an operator with
+//! [`MockVault::make_operator`] reaches the operator routes: its invite codes
+//! are taken by `createTenant` and give the tenant their quota.
 
 use std::collections::BTreeSet;
 use std::io::{Read, Seek, SeekFrom};
@@ -72,6 +74,19 @@ pub struct Faults {
     pub stall_chunks: bool,
 }
 
+/// The quota of a tenant created without an operator's invite (50 GiB).
+const DEFAULT_QUOTA: u64 = 53_687_091_200;
+
+/// An invite code an operator created at the mock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockInvite {
+    pub code: String,
+    pub quota_bytes: u64,
+    pub expires_at_ms: i64,
+    pub note: Option<String>,
+    pub used: bool,
+}
+
 /// The longest a stalled request is held.
 const STALL: Duration = Duration::from_secs(60);
 
@@ -101,6 +116,12 @@ struct Shared {
     rate_limited: Mutex<(u32, u64)>,
     /// Every `X-Device-Name` an authenticated request carried.
     device_names: Mutex<BTreeSet<String>>,
+    /// Subjects the operator routes answer.
+    operators: Mutex<BTreeSet<String>>,
+    /// Every invite code an operator created, in order.
+    invites: Mutex<Vec<MockInvite>>,
+    /// The tenant's quota in bytes.
+    quota: Mutex<u64>,
     /// The stored purge/main, which a folder vault does not take.
     purge_statement: Mutex<Option<proto::Statement>>,
     /// Purge nonces used up.
@@ -186,6 +207,9 @@ impl MockVault {
             invite: Mutex::new(None),
             rate_limited: Mutex::new((0, 0)),
             device_names: Mutex::new(BTreeSet::new()),
+            operators: Mutex::new(BTreeSet::new()),
+            invites: Mutex::new(Vec::new()),
+            quota: Mutex::new(DEFAULT_QUOTA),
             purge_statement: Mutex::new(None),
             purge_nonces: Mutex::new(BTreeSet::new()),
             url: format!("http://127.0.0.1:{port}"),
@@ -265,6 +289,25 @@ impl MockVault {
     /// `(subject, role)` of every member.
     pub fn members(&self) -> Vec<(String, String)> {
         self.shared.members.lock().expect("not poisoned").clone()
+    }
+
+    /// From now on `subject` reaches the operator routes.
+    pub fn make_operator(&self, subject: &str) {
+        self.shared
+            .operators
+            .lock()
+            .expect("not poisoned")
+            .insert(subject.to_string());
+    }
+
+    /// Every invite code an operator created, in order.
+    pub fn invites(&self) -> Vec<MockInvite> {
+        self.shared.invites.lock().expect("not poisoned").clone()
+    }
+
+    /// The tenant's quota in bytes.
+    pub fn quota(&self) -> u64 {
+        *self.shared.quota.lock().expect("not poisoned")
     }
 }
 
@@ -454,6 +497,11 @@ fn handle(sh: &Shared, mut req: tiny_http::Request) {
         let _ = req.respond(resp);
         return;
     }
+    if let Some(rest) = path.strip_prefix("/api/v1/admin/") {
+        let resp = admin(sh, &method, &subject, rest, &body).unwrap_or_else(from_error);
+        let _ = req.respond(resp);
+        return;
+    }
     let exists = sh.created_at.lock().expect("not poisoned").is_some();
     let Some((store, rest)) = sh.store().filter(|_| exists).and_then(|s| {
         let prefix = format!("/api/v1/tenants/{}", hex_encode(s.owner_anchor()));
@@ -523,7 +571,7 @@ fn route(
                     "tenant": hex_encode(&inkluse_core::keys::tenant_id(store.owner_anchor())),
                     "owner_anchor": hex_encode(store.owner_anchor()),
                     "created_at": sh.created_at.lock().expect("not poisoned").unwrap_or(0),
-                    "used_bytes": 0, "quota_bytes": 53_687_091_200_u64,
+                    "used_bytes": 0, "quota_bytes": *sh.quota.lock().expect("not poisoned"),
                     "has_directory": s.has_directory, "redactions": s.redactions,
                     "streams": s.streams.iter().map(|st| serde_json::json!({
                         "device": hex_encode(&st.device), "stored_bytes": 0,
@@ -894,10 +942,20 @@ fn tenants(sh: &Shared, method: &Method, subject: &str, body: &[u8]) -> crate::R
             let claim = inkluse_core::statement::parse_statement(
                 &inkluse_core::text::b64url_decode(v["claim"].as_str().unwrap_or(""))?,
             )?;
+            let presented = v["invite_code"].as_str();
+            let minted = {
+                let invites = sh.invites.lock().expect("not poisoned");
+                presented.and_then(|code| {
+                    invites.iter().position(|i| {
+                        i.code == code && !i.used && i.expires_at_ms > crate::now_ms()
+                    })
+                })
+            };
             let invite = sh.invite.lock().expect("not poisoned").clone();
-            if invite
-                .as_deref()
-                .is_some_and(|code| v["invite_code"].as_str() != Some(code))
+            if minted.is_none()
+                && invite
+                    .as_deref()
+                    .is_some_and(|code| presented != Some(code))
             {
                 return Ok(error(
                     403,
@@ -939,6 +997,11 @@ fn tenants(sh: &Shared, method: &Method, subject: &str, body: &[u8]) -> crate::R
                 let _ = sh.stores.set(Shared::stores_for(&sh.root, &oa)?);
             }
             *created = Some(crate::now_ms());
+            if let Some(i) = minted {
+                let mut invites = sh.invites.lock().expect("not poisoned");
+                invites[i].used = true;
+                *sh.quota.lock().expect("not poisoned") = invites[i].quota_bytes;
+            }
             sh.members
                 .lock()
                 .expect("not poisoned")
@@ -946,6 +1009,83 @@ fn tenants(sh: &Shared, method: &Method, subject: &str, body: &[u8]) -> crate::R
             json(201, serde_json::json!({}))
         }
         _ => error(405, "method_not_allowed", "no such method"),
+    })
+}
+
+/// The operator routes: `createInvite`, `adminListTenants` and
+/// `adminUpdateTenant`, for a subject made an operator only.
+fn admin(
+    sh: &Shared,
+    method: &Method,
+    subject: &str,
+    rest: &str,
+    body: &[u8],
+) -> crate::Result<Resp> {
+    if !sh.operators.lock().expect("not poisoned").contains(subject) {
+        return Ok(error(
+            403,
+            "operator_only",
+            "operator routes are for auth.operator_subjects",
+        ));
+    }
+    let anchor = sh
+        .store()
+        .map(|s| *s.owner_anchor())
+        .filter(|_| sh.created_at.lock().expect("not poisoned").is_some());
+    Ok(match (method, rest) {
+        (Method::Post, "invites") => {
+            let v: serde_json::Value = serde_json::from_slice(body)
+                .map_err(|_| Error::Protocol("createInvite body".into()))?;
+            let (Some(quota_bytes), Some(expires_at_ms)) =
+                (v["quota_bytes"].as_u64(), v["expires_at"].as_i64())
+            else {
+                return Ok(error(400, "invalid_request", "quota_bytes and expires_at"));
+            };
+            if expires_at_ms <= crate::now_ms() {
+                return Ok(error(400, "invalid_request", "expires_at has passed"));
+            }
+            let code = b64url_encode(&inkluse_core::primitives::os_random::<32>());
+            sh.invites.lock().expect("not poisoned").push(MockInvite {
+                code: code.clone(),
+                quota_bytes,
+                expires_at_ms,
+                note: v["note"].as_str().map(str::to_string),
+                used: false,
+            });
+            json(
+                201,
+                serde_json::json!({"code": code, "expires_at": expires_at_ms}),
+            )
+        }
+        (Method::Get, "tenants") => {
+            let listed: Vec<serde_json::Value> = anchor
+                .map(|oa| {
+                    serde_json::json!({
+                        "owner_anchor": hex_encode(&oa),
+                        "tenant": hex_encode(&inkluse_core::keys::tenant_id(&oa)),
+                        "created_at": sh.created_at.lock().expect("not poisoned").unwrap_or(0),
+                        "used_bytes": 0,
+                        "quota_bytes": *sh.quota.lock().expect("not poisoned"),
+                    })
+                })
+                .into_iter()
+                .collect();
+            json(200, serde_json::json!({ "tenants": listed }))
+        }
+        (Method::Patch, rest) if rest.starts_with("tenants/") => {
+            let named = &rest["tenants/".len()..];
+            if anchor.is_none_or(|oa| hex_encode(&oa) != named) {
+                return Ok(error(404, "tenant_not_found", "no such tenant"));
+            }
+            let v: serde_json::Value = serde_json::from_slice(body)
+                .map_err(|_| Error::Protocol("adminUpdateTenant body".into()))?;
+            let Some(q) = v["quota_bytes"].as_u64() else {
+                return Ok(error(400, "invalid_request", "quota_bytes"));
+            };
+            *sh.quota.lock().expect("not poisoned") = q;
+            Response::from_data(Vec::new()).with_status_code(204)
+        }
+        _ => error(404, "not_found", "no such route"),
     })
 }
 
