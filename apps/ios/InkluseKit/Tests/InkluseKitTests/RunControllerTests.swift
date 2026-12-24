@@ -59,6 +59,27 @@ final class RunControllerTests: XCTestCase {
         _ = await runs.waitUntilIdle()
     }
 
+    func testAnImportUnderWayIsSaidAsStoppedUntilItCloses() async throws {
+        // An app ended before the run closes opens on this status: what the notifications and the
+        // nightly task are planned from at the run's start.
+        var script = FakeScript.existing
+        script.runSteps = 400
+        script.stepSeconds = 0.02
+        let (runs, _) = controller(script: script)
+        var started: [RunController.Trigger] = []
+        runs.onImportStarted = { started.append($0) }
+
+        XCTAssertTrue(runs.startImport(trigger: .foreground))
+        for _ in 0..<200 where started.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(started, [.foreground])
+        XCTAssertEqual(runs.status.lastResult, .cancelled)
+        XCTAssertNotNil(runs.status.notify.notRunningAt)
+
+        runs.cancel()
+        _ = await runs.waitUntilIdle()
+        XCTAssertEqual(started, [.foreground], "once per run")
+    }
+
     func testChecksFollowSignalFromNoBackupToTheFirstLookAndUploadNothing() async throws {
         let (runs, _) = controller(script: .fresh)
         var lines: [SignalLine] = []

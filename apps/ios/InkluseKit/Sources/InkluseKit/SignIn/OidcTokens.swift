@@ -88,7 +88,7 @@ public enum UserMessage {
             case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
                 return "No internet connection."
             case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
-                return "That address could not be reached."
+                return "The server could not be reached."
             case .timedOut:
                 return "The connection timed out."
             case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
@@ -118,5 +118,12 @@ public enum VaultAddress {
         let loopback = host == "localhost" || host == "127.0.0.1"
         guard components.scheme == "https" || (components.scheme == "http" && loopback) else { return nil }
         return components.url
+    }
+
+    /// A typed address with plain `http://` to anything but this machine, which `normalize`
+    /// refuses.
+    public static func isPlainHTTP(_ typed: String) -> Bool {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("http://")
+            && normalize(typed) == nil
     }
 }

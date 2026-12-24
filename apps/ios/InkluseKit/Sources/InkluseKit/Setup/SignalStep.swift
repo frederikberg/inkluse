@@ -79,9 +79,16 @@ public final class SignalStep {
     public static let wrongKeyHere =
         "Signal's backup does not open with this recovery key. Paste the one Signal shows under Settings → Backups → View recovery key."
 
-    /// What a failed check left to share.
+    /// The newest check found that Signal's backup does not open with the recovery key pasted.
+    public var recoveryKeyFailed: Bool {
+        if case .failed(.wrongSignalKey, _) = line { return true }
+        return false
+    }
+
+    /// What a failed check left to share. A wrong recovery key is the person's own slip, put
+    /// right here; it has nothing to share.
     public var diagnostic: String? {
-        if case .failed(_, let diagnostic) = line { return diagnostic }
+        if case .failed(let reason, let diagnostic) = line, reason != .wrongSignalKey { return diagnostic }
         return nil
     }
 }

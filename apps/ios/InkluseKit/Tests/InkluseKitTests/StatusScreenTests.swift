@@ -228,6 +228,39 @@ final class StatusScreenTests: XCTestCase {
         XCTAssertNil(FirstLookText.room(look), "a server that states no quota: nothing said")
     }
 
+    func testAFirstImportWhoseAppWasEndedSaysItStoppedWithWhatWaits() async {
+        // What the library leaves when the app is ended mid-import, before any checkpoint.
+        var stopped = status(lastResult: .cancelled)
+        stopped.phoneClock = nil
+        stopped.sourceClock = nil
+        stopped.phoneClockLevel = nil
+        stopped.sourceClockLevel = nil
+        stopped.waiting = .init(messages: 0, mediaBytes: 28_400_000_000, forSignal: false)
+        let shown = screen(stopped)
+        XCTAssertEqual(shown.shown.state, .cancelled)
+        XCTAssertEqual(shown.buttons, [.continueImport])
+        XCTAssertTrue(shown.runsOnOpen)
+        XCTAssertEqual(
+            shown.lines.map(\.value), ["nothing yet", "stopped", "0 messages, 28.4 GB of media"])
+    }
+
+    func testTheProgressNamesItsStepAndWhatItsFiguresCount() async {
+        XCTAssertEqual(
+            ProgressText.line(.init(phase: .scanning, done: 1, total: 100, bytesSent: 0, bytesTotal: 0)),
+            "Step 1 of 3: reading Signal's backup, 1%")
+        XCTAssertEqual(
+            ProgressText.line(.init(phase: .text, done: 45, total: 100, bytesSent: 0, bytesTotal: 0)),
+            "Step 2 of 3: archiving messages, 45%")
+        XCTAssertEqual(
+            ProgressText.line(
+                .init(
+                    phase: .media, done: 3, total: 10, bytesSent: 9_300_000_000, bytesTotal: 31_000_000_000,
+                    secondsLeft: 7_300)),
+            "Step 3 of 3: archiving media, 30% · 9.3 GB of 31.0 GB sent · about 2 h left at this speed")
+        XCTAssertEqual(ProgressText.timeLeft(1_500), "about 25 min left at this speed")
+        XCTAssertEqual(ProgressText.timeLeft(20), "about 1 min left at this speed")
+    }
+
     func testABreakerOffersTheDiagnostic() async {
         let shown = screen(status(reason: .breaker, lastResult: .failed, needsYou: .breaker, diagnostic: "rule"))
         XCTAssertEqual(shown.buttons, [.shareDiagnostic, .importAnyway])

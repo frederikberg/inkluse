@@ -90,7 +90,7 @@ private struct RunningView: View {
                 .accessibilityIdentifier("import-progress")
             Spacer()
             MobileDataSwitch(environment: environment)
-            Text("The screen stays on while Inkluse archives. Keep it open, ideally on the charger.")
+            Text(RunningText.keepOpen)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -126,6 +126,8 @@ private struct StatusView: View {
     let storageBytes: UInt64?
     @State private var confirmingStartOver = false
     @State private var choosingFolder = false
+    /// What became of the folder chosen under Choose Signal's folder.
+    @State private var folderLine: String?
 
     var body: some View {
         let model = environment.statusScreen(signalBackupBytes: signalBackupBytes, storageBytes: storageBytes)
@@ -137,11 +139,16 @@ private struct StatusView: View {
             }
             .accessibilityIdentifier("status-lines")
             notice(model.shown, id: "status-sentence")
+            if let folderLine {
+                Section { Text(folderLine).accessibilityIdentifier("folder-line") }
+            }
             ForEach(model.below, id: \.state) { notice($0, id: "status-\($0.state.rawValue)") }
             Section {
                 MobileDataSwitch(environment: environment)
             } footer: {
-                Text("Off: media goes up on Wi-Fi only.")
+                Text(
+                    environment.setup.progress.mediaOnMobileData
+                        ? "On: media goes up on mobile data too." : "Off: media goes up on Wi-Fi only.")
             }
             Section {
                 ForEach(KeepRunning.lines, id: \.self) { Text($0) }
@@ -163,7 +170,14 @@ private struct StatusView: View {
             Text(SetupModel.startOverQuestion)
         }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result { _ = environment.folders.useOtherFolder(url) }
+            guard case .success(let url) = result else { return }
+            if environment.folders.useOtherFolder(url), let name = environment.folders.otherFolderName {
+                // A run shows whether the folder reads; the state changes only with it.
+                folderLine = "Reading Signal's backup from \(name)."
+                environment.startImportFromTap()
+            } else {
+                folderLine = AppFolders.notOpened
+            }
         }
     }
 
@@ -229,6 +243,12 @@ private struct StatusView: View {
             EmptyView()
         }
     }
+}
+
+/// What the running import says about leaving it.
+enum RunningText {
+    static let keepOpen =
+        "Keep Inkluse open with the screen on, ideally on the charger. Do not swipe Inkluse away: that stops the import. Leaving the app or locking the phone may pause it until you come back."
 }
 
 /// What keeps iOS starting the nightly runs: said on the status screen and in the help.

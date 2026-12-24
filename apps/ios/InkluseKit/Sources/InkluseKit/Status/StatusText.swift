@@ -165,6 +165,9 @@ public struct StatusScreen: Equatable, Sendable {
             let result = status.lastResult.map(resultText) ?? "no result"
             lines.append(
                 Line(label: "Last run", value: "\(TextFormat.when(phone, now: now, calendar: calendar)), \(result)"))
+        } else if let result = status.lastResult {
+            // A first import whose process ended before its first checkpoint.
+            lines.append(Line(label: "Last run", value: resultText(result)))
         } else {
             lines.append(Line(label: "Last run", value: "none yet"))
         }
@@ -283,25 +286,39 @@ public enum SignalLine: Equatable, Sendable {
 
 /// The progress line while an import runs.
 public enum ProgressText {
+    /// "Step 3 of 3: archiving media, 30% · 9.3 GB of 31.0 GB sent · about 2 h left at this speed".
+    /// The percentage is of the step, which is why the step is named.
     public static func line(_ progress: RunController.Progress?) -> String {
         guard let progress else { return "Starting…" }
         let percent = Int((progress.fraction * 100).rounded(.down))
-        let phase =
+        let (phase, moved) =
             switch progress.phase {
-            case .scanning: "Reading Signal's backup"
-            case .text: "Archiving messages"
-            case .media: "Archiving media"
-            case .sealing: "Sealing"
+            case .scanning: ("Step 1 of 3: reading Signal's backup", "read")
+            case .text: ("Step 2 of 3: archiving messages", "sent")
+            case .media: ("Step 3 of 3: archiving media", "sent")
+            case .sealing: ("Finishing", "sent")
             }
-        guard progress.bytesTotal > 0 else { return "\(phase), \(percent)%" }
-        return
-            "\(phase), \(percent)% · \(TextFormat.bytes(progress.bytesSent)) of \(TextFormat.bytes(progress.bytesTotal))"
+        guard progress.phase != .sealing else { return "\(phase)…" }
+        var line = "\(phase), \(percent)%"
+        if progress.bytesTotal > 0 {
+            line += " · \(TextFormat.bytes(progress.bytesSent)) of \(TextFormat.bytes(progress.bytesTotal)) \(moved)"
+        }
+        if let left = progress.secondsLeft { line += " · \(timeLeft(left))" }
+        return line
+    }
+
+    /// "about 2 h left at this speed", in minutes under an hour.
+    public static func timeLeft(_ seconds: Double) -> String {
+        if seconds >= 3_600 {
+            return "about \(Int((seconds / 3_600).rounded())) h left at this speed"
+        }
+        return "about \(max(1, Int((seconds / 60).rounded(.up)))) min left at this speed"
     }
 }
 
 /// How another device of the archive is described when the person is asked about it.
 public enum DeviceText {
-    /// "iPhone, last archived 3 days ago, 212 records since its last full signature".
+    /// "iPhone, last archived 3 days ago".
     public static func line(_ device: ArchiveDevice, now: Date, calendar: Calendar) -> String {
         var parts: [String] = []
         if let software = device.software {
@@ -315,17 +332,10 @@ public enum DeviceText {
         } else {
             parts.append("never archived")
         }
-        if let records = device.recordsAfterLastSeal {
-            parts.append("\(TextFormat.count(records)) records since its last full signature")
-        }
         return parts.joined(separator: ", ")
     }
 
-    public static func lostConsequence(_ device: ArchiveDevice) -> String {
-        let records =
-            device.recordsAfterLastSeal.map { "Its last \(TextFormat.count($0)) records" }
-            ?? "Its records after its last full signature"
-        return
-            "\(records) stop counting, and the archive gets a new key generation. This phone imports again what Signal still holds."
-    }
+    /// What answering "Lost or stolen" does, asked before it is signed.
+    public static let lostConsequence =
+        "What it archived since its last finished run stops counting, and the archive gets a new key: every computer needs the new read key. This phone imports again what Signal still holds."
 }

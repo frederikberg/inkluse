@@ -30,7 +30,7 @@ public final class KeysModel {
             switch action {
             case .stopWatching:
                 "Inkluse stops watching this device: its health no longer counts, it stays in the archive and everything it wrote stays valid. Use this when it is not used any more."
-            case .revoke: DeviceText.lostConsequence(device)
+            case .revoke: DeviceText.lostConsequence
             }
         }
     }
@@ -120,7 +120,7 @@ public final class KeysModel {
         }
     }
 
-    /// Archive was rotated: a read key for the generation another device started.
+    /// Another device changed the archive's key: a read key for the generation it started.
     @discardableResult
     public func archiveWasRotated(archiveKey: String) async -> Bool {
         await withArchiveKey(archiveKey) { engine, vault, key, stateDir, tokens in
@@ -212,7 +212,7 @@ public final class KeysModel {
                 return false
             }
             message = nil
-            done = "Signal's new recovery key is in place."
+            done = "Signal's new recovery key is stored. The next import checks it."
             return true
         } catch {
             message = UserMessage.of(error)
@@ -258,7 +258,7 @@ public final class KeysModel {
     private func store(readKey: String) -> Bool {
         guard secrets.writeString(readKey, for: .readKey) else {
             message =
-                "The archive's new read key could not be stored on this phone. Paste the archive key under Archive was rotated to fetch it again."
+                "The archive's new read key could not be stored on this phone. Paste the archive key under Another device changed the archive's key to fetch it again."
             return false
         }
         return true

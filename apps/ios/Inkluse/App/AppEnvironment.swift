@@ -173,6 +173,9 @@ final class AppEnvironment {
         runs.onRunEnded = { [weak self] outcome, _ in
             self?.afterRun(outcome)
         }
+        runs.onImportStarted = { [weak self] _ in
+            self?.importStarted()
+        }
         network.onChange { runs.networkChanged() }
         setup.onStepDone = { [weak self] done in self?.stepDone(done) }
     }
@@ -211,6 +214,14 @@ final class AppEnvironment {
             await applyNotifications()
             if outcome.reason == .signedOut { await setup.signedOut() }
         }
+        background.submitNightly()
+    }
+
+    /// An import is under way and the library has noted it: the notifications and the nightly task
+    /// are planned from that status, so an app ended before the run closes (swiped away, a crash)
+    /// still notifies and still gets its nightly run.
+    private func importStarted() {
+        Task { await applyNotifications() }
         background.submitNightly()
     }
 

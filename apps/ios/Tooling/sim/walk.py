@@ -473,6 +473,9 @@ def walk_fresh(sim: Simulator) -> None:
     check("fresh: screen kept on while the import runs on its screen",
           current.get("importing") and current.get("importScreenVisible") and current.get("idleTimerDisabled"),
           current)
+    line = wait_for("the progress line", lambda: (import_state().get("progress") or {}).get("line"), 30) or ""
+    check("fresh: the progress names its step of three", line.startswith("Step ") and " of 3: " in line, line)
+    check_notifications("fresh while the first import runs")
     sim.screenshot("fresh-07-importing")
 
     action("openKeys")
@@ -597,8 +600,8 @@ def walk_existing(sim: Simulator) -> None:
     s = state()
     pasted = paste(keys["existing"])
     s = wait_for("the devices", lambda: state() if state().get("archivePhase", "").startswith("devices") else None, 30) or state()
-    check("existing: before signing it shows what it builds on",
-          "device list version 7, key generation 2, 1 device" in s.get("archivePhase", ""), s.get("archivePhase"))
+    check("existing: before signing it says how many other devices it asks about",
+          s.get("archivePhase") == "devices:This archive has 1 other device", s.get("archivePhase"))
     sim.screenshot("existing-04-devices")
     s = action("answer", device="%032x" % 1, answer="notInUse")
     s = action("enrol")
@@ -688,6 +691,8 @@ def walk_wrong_key(sim: Simulator) -> None:
           seen == [("failed", "wrongSignalKey")] and s.get("checkWaiting") is False
           and signal.get("offersAnotherRecoveryKey") and "Keys" not in (signal.get("text") or ""),
           {"seen": seen, "checkWaiting": s.get("checkWaiting"), "signal": signal})
+    check("wrong-key: a wrong recovery key offers no diagnostic to share, and no line says the key is fine",
+          signal.get("diagnostic") is False and signal.get("recoveryKeyFailed") is True, signal)
     sim.screenshot("wrong-key-01-paste-another")
     pasted = paste(OTHER_RECOVERY_KEY)
     check("wrong-key: another recovery key is accepted on the Signal step", pasted.get("accepted") is True, pasted)
@@ -1179,18 +1184,31 @@ def library_setup_and_nights(sim: Simulator, fixture: FixtureVault) -> None:
           and held.get("idleTimerDisabled") is True, held)
     sim.screenshot(f"{walk}-06-importing-media")
 
-    s = sim.launch("library", extra=token)
-    after = import_state()
+    # Opened again, the status is what the library noted of the import under way: it stopped,
+    # with what waits, and the app continues it at once. The run that starts is held at its media
+    # again, so the walk reads the status while it stands.
+    s = sim.launch("library", extra=token + ["-InkluseHoldMedia", "YES"])
+    screen = get("/status/screen")
+    after = wait_for("the import started on open", lambda: import_state() if import_state().get("importing") else None,
+                     60) or import_state()
     facts["libraryRunOnOpenAfterKill"] = after.get("importing")
-    check(f"{walk}: after the app was ended mid-media it opens on the import screen",
-          s.get("step") == "home", {"step": s.get("step"), "import": after})
+    waiting = next((line["value"] for line in screen.get("lines", []) if line["label"] == "Waiting"), "")
+    last_run = next((line["value"] for line in screen.get("lines", []) if line["label"] == "Last run"), "")
+    check(f"{walk}: after the app was ended mid-media it says the import stopped, with what waits, and continues it",
+          s.get("step") == "home" and screen.get("state") == "cancelled"
+          and "needs Inkluse open" in (screen.get("sentence") or "") and screen.get("buttons") == ["continue_import"]
+          and screen.get("runsOnOpen") is True and "stopped" in last_run
+          and waiting.startswith("0 messages, ") and not waiting.endswith(" 0 bytes of media")
+          and after.get("importing") is True,
+          {"step": s.get("step"), "screen": screen, "import": after})
+    status = get("/status")
+    check(f"{walk}: after the app was ended mid-media the not-running notification is planned",
+          bool(status.get("notify", {}).get("notRunningAt")) and "not-running" in notifications(), status.get("notify"))
+    check_notifications(f"{walk} after the app was ended mid-media")
     sim.screenshot(f"{walk}-07-after-restart")
-    # The status after the app was ended may ask for a run on open; Continue import starts one
-    # otherwise.
-    action("continueImport")
-    done = post("/action?name=waitIdle", timeout=LIBRARY_RUN_SECONDS)
+    post("/import/release", timeout=LIBRARY_RUN_SECONDS)
     current = wait_idle_timer(False)
-    check(f"{walk}: Continue import finishes night 1 and the screen may sleep again",
+    check(f"{walk}: the import continued on open finishes night 1 and the screen may sleep again",
           current.get("lastResult") == "ok" and current.get("idleTimerDisabled") is False, current)
     equal, measured = same_archive(fixture, 1)
     check(f"{walk}: after night 1 the archive equals the library's own import of it", equal, measured)

@@ -20,6 +20,8 @@ struct ArchiveScreen: View {
             ProgressView().frame(maxWidth: .infinity)
         case .choose(let found):
             ChooseArchive(setup: setup, found: found)
+        case .lookupFailed:
+            LookupFailed(setup: setup)
         case .confirmAnother(let existing):
             ConfirmAnother(setup: setup, existing: existing)
         case .newKey(let key):
@@ -70,6 +72,21 @@ private struct ChooseArchive: View {
             }
         }
         .disabled(setup.busy)
+    }
+}
+
+/// Looking for the sign-in's archives failed: nothing is said about whether one exists, and
+/// nothing can be created until the look went through.
+private struct LookupFailed: View {
+    let setup: SetupModel
+
+    var body: some View {
+        Text("Inkluse could not look for this sign-in's archives.")
+            .font(.title3)
+        Button("Try again") { Task { await setup.retryLoadingArchives() } }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .accessibilityIdentifier("retry-archives")
     }
 }
 
@@ -134,12 +151,12 @@ private struct DevicesBeforeSigning: View {
     let state: ArchiveState
 
     var body: some View {
-        Text(state.summaryLine)
+        Text(setup.reviewHeadline(state))
             .font(.headline)
             .accessibilityIdentifier("device-list-line")
         let others = setup.otherDevices(in: state)
         if !others.isEmpty {
-            Text("This archive has other devices. Tell Inkluse about each one.")
+            Text("Tell Inkluse about each one.")
             ForEach(others) { device in
                 DeviceQuestion(device: device, answer: $setup.answers[device.id])
             }
@@ -161,16 +178,28 @@ private struct DevicesBeforeSigning: View {
         Button {
             Task { await setup.enrol() }
         } label: {
-            HStack {
-                Text(state.exists ? "Add this phone" : "Create the archive")
-                if setup.busy { ProgressView() }
-            }
-            .frame(maxWidth: .infinity)
+            Text(state.exists ? "Add this phone" : "Create the archive")
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .disabled(!setup.canEnrol(state) || setup.busy)
         .accessibilityIdentifier("enrol")
+        if setup.busy {
+            // Signing with the hash-based signature takes the longest of setup.
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(
+                    state.exists
+                        ? "Adding this phone. This takes a moment…" : "Creating the archive. This takes a moment…")
+            }
+            .accessibilityIdentifier("enrol-busy")
+        } else if !setup.canEnrol(state) {
+            Text("Answer for each device to continue.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("enrol-waits")
+        }
     }
 }
 
@@ -191,7 +220,7 @@ struct DeviceQuestion: View {
             .pickerStyle(.inline)
             .labelsHidden()
             if answer == .lost {
-                Text(DeviceText.lostConsequence(device))
+                Text(DeviceText.lostConsequence)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

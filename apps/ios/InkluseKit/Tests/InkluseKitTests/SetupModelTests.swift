@@ -211,7 +211,7 @@ final class SetupModelTests: XCTestCase {
         let accepted = await model.pasteExistingKey(FakeEngine.existingArchiveKey)
         XCTAssertTrue(accepted)
         guard case .devices(let state) = model.archivePhase else { return XCTFail("\(model.archivePhase)") }
-        XCTAssertEqual(state.summaryLine, "device list version 7, key generation 2, 1 device")
+        XCTAssertEqual(model.reviewHeadline(state), "This archive has 1 other device")
         let other = try XCTUnwrap(model.otherDevices(in: state).first)
         XCTAssertFalse(model.canEnrol(state), "every other device needs an answer first")
 

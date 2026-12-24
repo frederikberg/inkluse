@@ -12,7 +12,7 @@ struct KeysScreen: View {
             switch self {
             case .newReadKey: "New read key"
             case .devices: "Devices"
-            case .rotated: "Archive was rotated"
+            case .rotated: "Another device changed the archive's key"
             case .recoveryKey: "Signal's recovery key changed"
             }
         }
@@ -57,6 +57,13 @@ struct KeysScreen: View {
                     } else if open == act {
                         Text(act.explanation).font(.callout)
                         actContent(act)
+                        if keys.busy {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text(act == .newReadKey ? "Making a new read key. This takes a moment…" : "One moment…")
+                            }
+                            .accessibilityIdentifier("keys-busy")
+                        }
                     } else {
                         Button(act.title) { open = act }
                             .accessibilityIdentifier("keys-\(act.rawValue)")
