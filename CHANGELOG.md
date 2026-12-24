@@ -6,6 +6,79 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-24
+
+Coming from 0.2.1: the local state of an importing computer is rebuilt on its first run (the
+import's passes start again and an unfinished attachment upload starts over). `inkluse sync` can
+now stop with a question, a revocation it will not apply on its own, and answers it with
+`--accept-revocation`. `inkluse sync` and `inkluse status` have a new exit code, 12.
+
+### Keys and safety
+
+- `inkluse sync` and `inkluse status` say when a watched phone keeps archiving under a key
+  generation that a rotation retired (exit 12, *ROTATION NOT SEEN*): a read key from before that
+  rotation would still read what it writes.
+- A third clock: the age of a device's newest fully signed seal, warning at 10 and alarm at 14 days
+  (`[clocks] seal_warning_days` and `seal_alarm_days` in `config/cli.toml`). `inkluse status`
+  prints it. Phones seal at least once a week, even with nothing new.
+- A revocation that cuts below a seal the local copy verified stops `inkluse sync` and removes
+  nothing until `inkluse sync --accept-revocation <device>`.
+- `inkluse device retire --lost` shows the seal it cuts at and what that discards, and signs exactly
+  that. A lost device the vault shows records of but no valid seal needs `--no-valid-seal`; the
+  phone apps refuse that answer.
+- The import's counts per chat and an unfinished upload's secret are sealed with both ciphers.
+- A resumed attachment upload never sends a chunk again unless it seals to the bytes sent before.
+- Key bytes of read keys and of the local copy's key statement are wiped after use.
+- `inkluse` locks its memory against swap where the system's memory-lock limit leaves room, and
+  says so on a terminal when a command reads a key without that lock.
+- Plain http to a host written after a user part (`http://localhost:80@host/`) is refused; the
+  command line and the phone library share one address check.
+- The trust model states what the local copy and an importing computer's disk rest on, and that a
+  leaked archive key has no rotation, only a new archive.
+
+### The phone apps
+
+- iPhone: an app ended during an import (swiped away, a crash, a restart) opens on "The import
+  stopped before it was done." with what waits, and continues the import; the notifications and the
+  nightly run are planned from the moment the import starts.
+- An import writes how far it got while it runs (`keep_progress_seconds` in
+  `config/import.json5`); after an app is ended mid-run the status says the import stopped, on
+  Android too.
+- iPhone: a failed look for the sign-in's archives offers *Try again* instead of offering to create
+  one.
+- Both apps: the import names its step of three and what it counts, and during media the time left
+  at the current speed. The running screen on the iPhone says that swiping Inkluse away stops the
+  import.
+- Both apps: the review before adding a phone says how many other devices it asks about and why
+  *Add this phone* waits; the Keys act is called *Another device changed the archive's key*.
+- Both apps: Back on a new archive key keeps that key; a plain http:// address is answered with
+  "The address has to start with https://."; the slow signing steps say they take a moment; a wrong
+  recovery key offers no diagnostic.
+- iPhone: the mobile-data footer follows the switch; a folder chosen outside Inkluse is shown and
+  can be undone.
+- Android: *New read key* asks what it means before it does anything; *Start import* says that
+  Android's settings open next and which switch to turn off; a notification planned for later names
+  its day by date; the notification permission is asked once; a tap on a switch's label moves the
+  switch; a new *Things to know* list.
+- The phone apps page says what a first import needs, that the read key is saved once the first
+  import has finished, how to end a lost phone's sign-in, and what a rotation done on a computer
+  looks like on the phone.
+
+### The command line
+
+- `inkluse sign-ins` lists the sign-ins of the account at the vault and `inkluse sign-ins end`
+  ends one, so a lost phone can be cut off. Ending it does not end the phone's session at the
+  identity provider; with the default handle claim, ending one ends all of that person's.
+- `inkluse operator invites` lists the invite codes that can still be used and
+  `inkluse operator invites cancel` cancels one.
+- `inkluse operator invite` no longer prints the code on a terminal; pipe it or use `--to`.
+- The `--json` documents gain the seal clock, the generation of each device and the new reasons.
+
+### The server
+
+- The vault lists the invite codes that can still be used and cancels one
+  (`GET /api/v1/admin/invites`, `DELETE /api/v1/admin/invites/{invite}`).
+
 ## [0.2.1] - 2026-12-24
 
 ### Added
