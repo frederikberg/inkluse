@@ -593,6 +593,20 @@ def set_up_again(device: Device) -> None:
     device.call("/action/start-import")
     device.run_end("an import as the new device", 120, "Import", lambda s: s["run"]["result"] == "OK", before_import)
     new_read_key_asks(device)
+    things_to_know(device)
+
+
+def things_to_know(device: Device) -> None:
+    """The help list opens from the import screen, leads on to the licence and returns to the list."""
+    device.tap("the import screen's help", "Things to know", scroll=True)
+    device.on_screen("the help list", "Changed Signal's recovery key? Paste the new one under Keys.", scroll=True)
+    device.shot("things-to-know")
+    device.tap("the way to the licence", "Licence and source", scroll=True)
+    device.on_screen("the licence screen", "Open the source")
+    device.shell("input keyevent KEYCODE_BACK")
+    device.on_screen("the help list again", "Licence and source", scroll=True)
+    device.tap("the help list's way back", "Back", scroll=True)
+    device.on_screen("the import screen again", "Things to know", scroll=True)
 
 
 def new_read_key_asks(device: Device) -> None:
