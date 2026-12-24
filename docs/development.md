@@ -146,8 +146,8 @@ tarballs, the APK and the image carry build attestations (`gh attestation verify
 built in an Ubuntu 22.04 container, and the release refuses a binary that needs a glibc newer
 than 2.35. Its first job refuses a tag unless the version stands in every
 place a version is kept: `Cargo.toml`, `server/pyproject.toml`, the chart's `version` and
-`appVersion`, `apps/android/gradle.properties`, `apps/ios/Config/Version.xcconfig`, and a
-`## [X.Y.Z]` section in the changelog. On the release builds, `apps/android/tooling/check-apk.sh`
+`appVersion`, `apps/android/gradle.properties`, `apps/ios/Config/Version.xcconfig`, the install
+examples in the README and `docs/command-line.md`, and a `## [X.Y.Z]` section in the changelog. On the release builds, `apps/android/tooling/check-apk.sh`
 refuses an APK with debug code or with native code for any ABI but arm64-v8a and x86_64, and
 `apps/ios/Tooling/check_app.py` refuses a signed iPhone app holding debug code or a build date
 that is not a number.

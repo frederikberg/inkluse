@@ -121,6 +121,8 @@ jobs:
               "charts/inkluse-vault/Chart.yaml appVersion": first("charts/inkluse-vault/Chart.yaml", r"^appVersion:\s*(\S+)"),
               "apps/android/gradle.properties appVersionName": first("apps/android/gradle.properties", r"^appVersionName=(.+)$"),
               "apps/ios/Config/Version.xcconfig MARKETING_VERSION": first("apps/ios/Config/Version.xcconfig", r"^MARKETING_VERSION\s*=\s*(\S+)"),
+              "README.md install version": first("README.md", r"^version=(\S+)"),
+              "docs/command-line.md install version": first("docs/command-line.md", r"^version=(\S+)"),
           }
 
           if wanted is not None:

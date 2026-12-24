@@ -2,8 +2,8 @@ apiVersion: v2
 name: inkluse-vault
 description: The Inkluse vault, a multi-tenant store for end-to-end encrypted Signal archives
 type: application
-version: 0.2.0
-appVersion: "0.2.0"
+version: 0.2.1
+appVersion: "0.2.1"
 home: https://github.com/frederikberg/inkluse
 sources:
   - https://github.com/frederikberg/inkluse

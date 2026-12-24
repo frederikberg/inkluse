@@ -1,6 +1,6 @@
 [project]
 name = "inkluse-refdecrypt"
-version = "0.2.0"
+version = "0.2.1"
 description = "Independent reference reader for the Inkluse format, checked against spec/vectors"
 requires-python = ">=3.15"
 license = "AGPL-3.0-only OR Apache-2.0"
