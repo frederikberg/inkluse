@@ -32,7 +32,12 @@
 //! tied to the snapshot's tag: the next run over the same snapshot verifies
 //! the whole of `main` to that tag in its first pass and then continues both
 //! at the frame where they stopped, so a history of any size gets through on
-//! budgets far shorter than its reading. Every ending is a
+//! budgets far shorter than its reading. An import also writes both files
+//! while it goes, at its start, at the start of the text and media phases and
+//! then every `keep_progress_seconds`, as a cancel at that point would leave
+//! them: a process that ends without closing the run (the app swiped away or
+//! killed, a crash) leaves the status of an import that stopped, with what
+//! waits, and the next run continues from there. Every ending is a
 //! [`RunOutcome`] with a [`Reason`] where one is due, and a failure in
 //! reading Signal's folder carries a diagnostic that names rules, kinds and
 //! counts, never content. [`Importer::status`] reads the state directory

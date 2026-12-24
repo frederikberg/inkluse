@@ -188,6 +188,8 @@ struct Run<'a, 's, S> {
     /// import, fresh ones for a check.
     p: Passes,
     c: Counts,
+    /// When the run last noted how far it got ([`Run::note`]).
+    noted: Option<Instant>,
 }
 
 pub(crate) fn run<S: Source>(
@@ -296,7 +298,9 @@ pub(crate) fn run<S: Source>(
         state,
         p: Passes::default(),
         c: Counts::default(),
+        noted: None,
     };
+    r.note(None)?;
     let end = r.phases();
     r.close(end)
 }
@@ -799,6 +803,7 @@ impl<S: Source> Run<'_, '_, S> {
             self.check()?;
             let frame = frame.map_err(|e| self.read(e))?;
             f(self, i, &frame)?;
+            self.note_in_time(|| None)?;
         }
         Ok(())
     }
@@ -855,7 +860,9 @@ impl<S: Source> Run<'_, '_, S> {
         let from = if sample { 0 } else { self.p.texted };
         let total = self.c.frames;
         self.begin(Phase::Text, "text", from, total);
-        let files = std::mem::take(&mut self.p.file_frames);
+        self.note_now(None)?;
+        // A copy: the record stays whole for what the pass notes.
+        let files = self.p.file_frames.clone();
         let mut pointers = Pointers::default();
         let mut seen = HashSet::new();
         let mut walked = Ok(());
@@ -883,7 +890,6 @@ impl<S: Source> Run<'_, '_, S> {
                 Ok(())
             });
         }
-        self.p.file_frames = files;
         walked.map(|()| pointers)
     }
 
@@ -891,7 +897,8 @@ impl<S: Source> Run<'_, '_, S> {
     /// listed for it, or from every frame when none are.
     fn file_pass(&mut self, snap: &mut Snapshot<'_, ByRef<'_, S>>) -> Step<Pointers> {
         let listed = self.p.listed;
-        let files = std::mem::take(&mut self.p.file_frames);
+        // A copy: the record stays whole for what the pass notes.
+        let files = self.p.file_frames.clone();
         let mut pointers = Pointers::default();
         let mut found = Vec::new();
         let passed = self.pass(snap, |_, i, frame| {
@@ -904,7 +911,9 @@ impl<S: Source> Run<'_, '_, S> {
             }
             Ok(())
         });
-        self.p.file_frames = if listed { files } else { found };
+        if !listed {
+            self.p.file_frames = found;
+        }
         passed?;
         self.p.listed = true;
         Ok(pointers)
@@ -1193,6 +1202,7 @@ impl<S: Source> Run<'_, '_, S> {
         if !todo.is_empty() {
             self.ready_to_sign()?;
         }
+        self.note_now(Some(bytes_total))?;
         let mut waiting = false;
         for (i, p) in todo.iter().enumerate() {
             if let Err(h) = self.check() {
@@ -1208,6 +1218,7 @@ impl<S: Source> Run<'_, '_, S> {
                 }
             }
             self.progress(Phase::Media, i as u64 + 1, todo.len() as u64, bytes_total);
+            self.note_in_time(|| Some(todo[i + 1..].iter().map(|p| p.size).sum()))?;
         }
         self.c.media_through = complete && !waiting && self.c.refused_files == 0;
         Ok(())
@@ -1359,7 +1370,6 @@ impl<S: Source> Run<'_, '_, S> {
         }
         let finished_ms = inkluse_client::now_ms();
         let report = self.import_report(finished_ms);
-        let tag_hex = self.c.snapshot.as_ref().map(|p| hex_encode(&p.tag));
 
         let (source_as_of, import_result) = self.source_clock(result);
         let stopped = matches!(end, Err(Halt::Cancelled));
@@ -1432,12 +1442,7 @@ impl<S: Source> Run<'_, '_, S> {
             diagnostic: self.diagnostic(result, reason),
         };
         if self.mode != Mode::Check {
-            self.remember(
-                result,
-                reason,
-                outcome.diagnostic.clone(),
-                tag_hex.as_deref(),
-            )?;
+            self.remember(result, reason, outcome.diagnostic.clone())?;
         }
         Ok(outcome)
     }
@@ -1472,8 +1477,61 @@ impl<S: Source> Run<'_, '_, S> {
         result: RunResult,
         reason: Option<Reason>,
         diagnostic: Option<String>,
-        tag_hex: Option<&str>,
     ) -> Result<(), Error> {
+        self.record(result, reason, Some(0))?;
+        self.state
+            .ended(result, diagnostic, inkluse_client::now_ms());
+        self.state.save(self.cx.dir)
+    }
+
+    /// Persists how far the import got as a stop at this point would leave
+    /// it, `unsent` bytes of media still to go (none before the media phase
+    /// counted them: the media waiting stays as last noted). A process that
+    /// ends without closing the run (swiped away, killed by the system, a
+    /// crash) leaves a status that says the import stopped with what waits,
+    /// and a next run that continues from here. The diagnostic and since when
+    /// a state only the person can end stands are the closing run's to change.
+    fn note(&mut self, unsent: Option<u64>) -> Result<(), Error> {
+        if self.mode == Mode::Check {
+            return Ok(());
+        }
+        self.noted = Some(Instant::now());
+        // The account the last closed run read stays until this one closes:
+        // a run's report compares the backup's with it.
+        let account = self.state.account.clone();
+        self.record(RunResult::Unfinished, Some(Reason::Cancelled), unsent)?;
+        self.state.account = account;
+        self.state.save(self.cx.dir)
+    }
+
+    /// [`Run::note`] once `keep_progress_seconds` have passed since the last
+    /// time, for a phase that goes on.
+    fn note_in_time(&mut self, unsent: impl FnOnce() -> Option<u64>) -> Step {
+        let every = self.cx.config.keep_progress();
+        if self.noted.is_some_and(|t| t.elapsed() < every) {
+            return Ok(());
+        }
+        self.note_now(unsent())
+    }
+
+    /// [`Run::note`] as a step of a phase.
+    fn note_now(&mut self, unsent: Option<u64>) -> Step {
+        self.note(unsent).map_err(|e| match e {
+            Error::Storage(e) => Halt::Local(e),
+            e => Halt::Local(e.to_string()),
+        })
+    }
+
+    /// Sets what the status and the next run read for a run that ends with
+    /// `result`, `unsent` bytes of media besides those the run counted as
+    /// waiting; with none, the media waiting stays as it was.
+    fn record(
+        &mut self,
+        result: RunResult,
+        reason: Option<Reason>,
+        unsent: Option<u64>,
+    ) -> Result<(), Error> {
+        let tag_hex = self.c.snapshot.as_ref().map(|p| hex_encode(&p.tag));
         let (_, import_result) = self.source_clock(result);
         let st = &mut self.state;
         st.last_result = Some(result);
@@ -1503,7 +1561,7 @@ impl<S: Source> Run<'_, '_, S> {
                     .map_err(|e| Error::Storage(e.to_string()))?;
             }
             if self.c.media_through {
-                st.media_done = tag_hex.map(str::to_owned);
+                st.media_done = tag_hex;
             }
             if self.p.scan_done {
                 st.frames_left_out = self.p.scan.failed.values().sum();
@@ -1511,11 +1569,15 @@ impl<S: Source> Run<'_, '_, S> {
             let s = &self.p.scan;
             let left =
                 (s.messages_new + s.messages_changed + s.other_new).saturating_sub(self.p.written);
-            st.waiting = crate::Waiting {
-                messages: if self.c.text_through { 0 } else { left },
-                media_bytes: self.c.waiting_bytes + self.c.waiting_for_signal_bytes,
-                media_bytes_for_signal: self.c.waiting_for_signal_bytes,
+            st.waiting = match unsent {
+                Some(unsent) => crate::Waiting {
+                    messages: 0,
+                    media_bytes: self.c.waiting_bytes + self.c.waiting_for_signal_bytes + unsent,
+                    media_bytes_for_signal: self.c.waiting_for_signal_bytes,
+                },
+                None => st.waiting,
             };
+            st.waiting.messages = if self.c.text_through { 0 } else { left };
             if !self.c.idle {
                 if self.c.read_failed {
                     Passes::forget(self.cx.dir)?;
@@ -1524,9 +1586,7 @@ impl<S: Source> Run<'_, '_, S> {
                 }
             }
         }
-        self.state
-            .ended(result, diagnostic, inkluse_client::now_ms());
-        self.state.save(self.cx.dir)
+        Ok(())
     }
 
     fn import_report(&self, finished_ms: i64) -> proto::ImportReport {
