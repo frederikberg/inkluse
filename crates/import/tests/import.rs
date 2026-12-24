@@ -288,7 +288,7 @@ fn a_run_whose_process_ends_at_any_phase_is_said_as_stopped_and_continued_to_the
                     "ended at {phase:?} {done}"
                 );
                 assert!(s.notify.not_running_at_ms.is_some(), "{phase:?} {done}");
-                if (phase, done) == (Phase::Media, 2) {
+                if phase == Phase::Media {
                     // The text is through; the media still to go waits.
                     let on_phone: u64 = one
                         .attachments
@@ -298,7 +298,9 @@ fn a_run_whose_process_ends_at_any_phase_is_said_as_stopped_and_continued_to_the
                         .sum();
                     assert_eq!(s.waiting.messages, 0);
                     assert!(
-                        s.waiting.media_bytes > 0 && s.waiting.media_bytes < on_phone,
+                        s.waiting.media_bytes > 0
+                            && s.waiting.media_bytes <= on_phone
+                            && (done == 0 || s.waiting.media_bytes < on_phone),
                         "{:?} of {on_phone}",
                         s.waiting
                     );

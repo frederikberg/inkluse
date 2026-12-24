@@ -1193,6 +1193,9 @@ impl<S: Source> Run<'_, '_, S> {
         }
         let bytes_total: u64 = todo.iter().map(|p| p.size).sum();
         self.c.step = "media";
+        // Noted before the listener hears of the phase: a process that ends
+        // from here on leaves the text as archived and the media still to go.
+        self.note_now(Some(bytes_total))?;
         self.progress(Phase::Media, 0, todo.len() as u64, bytes_total);
         if !self.opts.metered_ok && !todo.is_empty() {
             self.c.metered = true;
@@ -1202,7 +1205,6 @@ impl<S: Source> Run<'_, '_, S> {
         if !todo.is_empty() {
             self.ready_to_sign()?;
         }
-        self.note_now(Some(bytes_total))?;
         let mut waiting = false;
         for (i, p) in todo.iter().enumerate() {
             if let Err(h) = self.check() {
