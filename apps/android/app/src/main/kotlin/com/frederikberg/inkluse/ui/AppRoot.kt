@@ -103,6 +103,8 @@ fun AppRoot(
         }
     }
 
+    // Both are declared before either screen returns early, so opening one keeps the other's state.
+    var helpOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
     if (aboutOpen) {
         BackHandler { aboutOpen = false }
@@ -116,7 +118,6 @@ fun AppRoot(
         return
     }
 
-    var helpOpen by rememberSaveable { mutableStateOf(false) }
     if (helpOpen) {
         BackHandler { helpOpen = false }
         HelpScreen(onAbout = { aboutOpen = true }, onBack = { helpOpen = false })
