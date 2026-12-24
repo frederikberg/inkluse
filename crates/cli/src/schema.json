@@ -83,6 +83,15 @@
       "$ref": "#/$defs/debug-changed"
     },
     {
+      "$ref": "#/$defs/operator-invite"
+    },
+    {
+      "$ref": "#/$defs/operator-archives"
+    },
+    {
+      "$ref": "#/$defs/operator-quota"
+    },
+    {
       "$ref": "#/$defs/error"
     }
   ],
@@ -1815,6 +1824,130 @@
         "paths",
         "undecoded",
         "without_earlier"
+      ],
+      "additionalProperties": false
+    },
+    "operator_archive": {
+      "type": "object",
+      "properties": {
+        "archive": {
+          "type": "string",
+          "description": "the archive's tenant id, 32 hex characters"
+        },
+        "owner_anchor": {
+          "type": "string"
+        },
+        "created_ms": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "used_bytes": {
+          "type": "integer"
+        },
+        "quota_bytes": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "archive",
+        "created_at",
+        "created_ms",
+        "owner_anchor",
+        "quota_bytes",
+        "used_bytes"
+      ]
+    },
+    "operator-invite": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "operator-invite/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "quota_bytes": {
+          "type": "integer"
+        },
+        "expires_at_ms": {
+          "type": "integer"
+        },
+        "expires_at": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the operator's own note"
+        }
+      },
+      "required": [
+        "expires_at",
+        "expires_at_ms",
+        "inkluse",
+        "note",
+        "notice",
+        "quota_bytes",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "operator-archives": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "operator-archives/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "archives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operator_archive"
+          }
+        }
+      },
+      "required": [
+        "archives",
+        "inkluse",
+        "notice",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "operator-quota": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "operator-quota/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "archive": {
+          "$ref": "#/$defs/operator_archive"
+        }
+      },
+      "required": [
+        "archive",
+        "inkluse",
+        "notice",
+        "vault"
       ],
       "additionalProperties": false
     },

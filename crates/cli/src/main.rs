@@ -7,6 +7,7 @@ mod fail;
 mod importer;
 mod keyless;
 mod login;
+mod operator;
 mod output;
 mod owner;
 mod read;
@@ -46,6 +47,8 @@ As an importer (after init --importer), with the read key and Signal's
 backup key (signal_key_from): import; signal-key derive makes that key from
 Signal's recovery key; debug changed (read key) names the fields behind a
 tripped breaker.
+As the vault's operator (a sign-in it lists in auth.operator_subjects), with
+no key: operator invite, operator archives, operator quota.
 
 Output is a table; --json prints one JSON document per line instead, whose
 shape `inkluse schema --json` gives as a JSON Schema. Text other people
@@ -379,6 +382,46 @@ enum Cmd {
     /// Diagnosis
     #[command(subcommand)]
     Debug(DebugCmd),
+    /// Running a vault: invite codes, every archive's usage and quota
+    #[command(subcommand)]
+    Operator(OperatorCmd),
+}
+
+#[derive(Subcommand)]
+enum OperatorCmd {
+    /// Make an invite code that lets another person create one archive
+    #[command(
+        long_about = "Make an invite code that lets another person create one archive.\n\n\
+        The code is printed alone on standard output, or goes to --to; it is shown only once, \
+        creates one archive and is valid until it expires. The person signs in at the vault's \
+        identity provider and enters the code where the phone app creates the archive, or \
+        passes it to `inkluse init --invite-from`. Needs a sign-in the vault lists as an operator."
+    )]
+    Invite {
+        /// The new archive's quota: bytes, or a size such as 500 MB or 50 GiB
+        /// (config: operator.invite_quota)
+        #[arg(long, value_name = "SIZE")]
+        quota: Option<String>,
+        /// Days the code is valid before it is used (config: operator.invite_days)
+        #[arg(long, value_name = "DAYS")]
+        days: Option<u32>,
+        /// A note the vault keeps with the invite, such as whom it is for
+        #[arg(long, value_name = "TEXT")]
+        note: Option<String>,
+        /// Where the code goes instead of standard output
+        #[arg(long, value_name = "SINK")]
+        to: Option<String>,
+    },
+    /// Every archive of the vault: created, used, quota
+    Archives,
+    /// Set one archive's quota
+    Quota {
+        /// The archive, as `operator archives` shows it (or its owner anchor)
+        archive: String,
+        /// The new quota: bytes, or a size such as 500 MB or 50 GiB
+        #[arg(value_name = "SIZE")]
+        size: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -565,6 +608,23 @@ fn run(cli: Cli) -> fail::Result<Code> {
             importer::signal_key_derive(j, from.as_deref(), &to)
         }
         Cmd::Debug(DebugCmd::Changed) => importer::debug_changed(&cfg, j),
+        Cmd::Operator(OperatorCmd::Invite {
+            quota,
+            days,
+            note,
+            to,
+        }) => operator::invite(
+            &cfg,
+            j,
+            quota.as_deref(),
+            days,
+            note.as_deref(),
+            to.as_deref(),
+        ),
+        Cmd::Operator(OperatorCmd::Archives) => operator::archives(&cfg, j),
+        Cmd::Operator(OperatorCmd::Quota { archive, size }) => {
+            operator::quota(&cfg, j, &archive, &size)
+        }
     }
 }
 
