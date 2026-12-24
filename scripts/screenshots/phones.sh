@@ -21,7 +21,7 @@ pictures=(
   "iphone-setup.png|560|40|ios:fresh-01-server ios:fresh-03-new-key ios:fresh-06-signal"
   "iphone-first-look-import-status.png|560|40|ios:fresh-live-03-ok ios:fresh-07-importing ios:metered-01-waits-for-wifi"
   "iphone-needs-you.png|560|40|ios:breaker-01-needs-you ios:budget-too-short-01-needs-you ios:sign-in-ending-01-status"
-  "android-signal-import-status.png|320|24|android:25-signal-first-look android:27-import-running-screen-on android:26-import-media-waits-for-wifi android:32-status-may-be-paused"
+  "android-signal-import-status.png|320|24|android:28-signal-first-look android:30-import-running-screen-on android:29-import-media-waits-for-wifi android:35-status-may-be-paused"
 )
 
 for picture in "${pictures[@]}"; do
