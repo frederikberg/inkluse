@@ -171,8 +171,11 @@ for the import, which the phone apps carry.
 - **Attachments have one home: the vault.** The computer's local copy holds the text; a second
   copy of the files exists only where `inkluse mirror` writes one. The daily `status` notices a
   file the vault drops; it cannot bring it back.
-- **As current as Signal's last backup, at best.** The archive holds what Signal's newest
-  on-device backup holds; what Signal has not written yet, Inkluse cannot read.
+- **Usually one to two days behind.** The archive holds what Signal's newest on-device backup
+  holds. Signal writes that backup nightly on its own schedule and Inkluse imports on its own
+  nightly run, each while the phone charges and the system allows it; the archive trails longer
+  when the phone does not charge or, on the iPhone, Inkluse was swiped away. *Back Up Now* in
+  Signal followed by *Archive now* in Inkluse brings it up to date within minutes.
 - **No way to look at the archive but a terminal or an agent.** There is no web interface:
   a page served by the vault would hold the key in code the untrusted server delivers. Search on
   the phone is Signal's own.
@@ -209,7 +212,7 @@ Each of these was there first and does part of the job well. Inkluse shares no c
   Desktop holds to Markdown or HTML, with their attachments, on the computer Signal Desktop runs
   on.
 
-Inkluse exists beside them for one setup: an archive that grows by itself every night from the
+Inkluse exists beside them for one setup: an archive that grows by itself from the
 phone, keeps what Signal lets vanish, and sits on a server that never sees a word of it.
 
 ## Not affiliated

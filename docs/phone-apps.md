@@ -114,10 +114,17 @@ The steps are the same as on the iPhone, with these differences:
 
 ## Afterwards
 
-The archive is as current as Signal's last backup. Every night while the phone charges, Inkluse
-imports what is new: text first, then media. On the iPhone the nightly run comes when iOS grants
-the app time in the background while it charges; on Android it runs while the phone charges on
-Wi-Fi. A backup it already imported costs almost nothing.
+The archive holds what Signal's newest backup holds. Two nightly runs lie between a message and
+the archive: Signal writes its backup on its own schedule, and Inkluse imports on its own, text
+first, then media. Each waits for the phone to charge and for the system to allow it, so the
+archive is usually one to two days behind, and longer when the phone does not charge or, on the
+iPhone, Inkluse was swiped away in the app switcher. On the iPhone the nightly run comes when iOS
+grants the app time in the background; on Android it runs while the phone charges on Wi-Fi. A
+backup it already imported costs almost nothing.
+
+To bring the archive up to date at once, tap *Back Up Now* in Signal and wait until it says the
+backup is done, then open Inkluse and tap *Archive now*. The text is in the archive within
+minutes.
 
 <p align="center"><img src="images/iphone-first-look-import-status.png" alt="Three iPhone screens: what Signal's backup holds before anything is uploaded, the first import running with the screen kept on, and the status after a run with media waiting for Wi-Fi and Continue import" width="85%"></p>
 
