@@ -15,7 +15,7 @@ x86_64 and arm64, and a `SHA256SUMS` file over the tarballs and the Android APK.
 on glibc 2.35 or later (Debian 12, Ubuntu 22.04 and newer).
 
 ```bash
-version=0.2.0 arch=x86_64        # or arm64
+version=0.2.1 arch=x86_64        # or arm64
 base=https://github.com/frederikberg/inkluse/releases/download/v$version
 curl -LO "$base/inkluse-$version-linux-$arch.tar.gz" -LO "$base/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS

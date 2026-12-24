@@ -92,7 +92,7 @@ newer one. Neither is in a store. Setup takes about fifteen minutes of your hand
 build attestation ([docs/command-line.md](docs/command-line.md#install) shows how to check it):
 
 ```bash
-version=0.2.0 arch=x86_64        # or arm64
+version=0.2.1 arch=x86_64        # or arm64
 base=https://github.com/frederikberg/inkluse/releases/download/v$version
 curl -LO "$base/inkluse-$version-linux-$arch.tar.gz" -LO "$base/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS

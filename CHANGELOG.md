@@ -6,11 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+### Added
+
+- `inkluse operator invite`, `operator archives` and `operator quota`, for whoever runs a vault:
+  an invite code that lets another person create one archive with a quota and a validity (defaults
+  in `config/cli.toml`), printed alone on standard output or sent to a sink; every archive with its
+  creation time, usage and quota; one archive's quota changed. They need only a sign-in the vault
+  lists as an operator, and a sign-in it does not list gets the vault's refusal in one line.
+- The end-to-end proof carries a voice note and an edited message from Signal's folder through the
+  vault, the command line and the reference reader, and has the vault's operator invite a second
+  person; each of the two reaches only their own archive.
+- The release refuses a tag whose version the install examples in the README and
+  `docs/command-line.md` do not name.
+
 ### Changed
 
 - The README and the phone apps page say how far behind the archive runs: usually one to two days,
   longer when the phone does not charge or Inkluse was swiped away, and how to bring it up to date
   at once.
+- The guides cover inviting someone (the code, the sign-in at the vault's identity provider, the
+  app, the vault's address), where the vault's address comes from, that Inkluse's *Paste* asks for
+  no paste permission, what to do when Signal shows no on-device backups and that the wait in
+  Signal is Signal's own backup, what an employer's device management can block, not locking the
+  phone or swiping Inkluse away during the first import, and how the read key reaches a computer.
 
 ## [0.2.0] - 2026-12-24
 
