@@ -42,6 +42,8 @@ struct File {
 struct Clocks {
     warning_hours: i64,
     alarm_hours: i64,
+    seal_warning_days: i64,
+    seal_alarm_days: i64,
     skew_minutes: i64,
 }
 
@@ -209,6 +211,8 @@ impl Config {
             thresholds: Thresholds {
                 warning_ms: hours(f.clocks.warning_hours),
                 alarm_ms: hours(f.clocks.alarm_hours),
+                seal_warning_ms: hours(f.clocks.seal_warning_days * 24),
+                seal_alarm_ms: hours(f.clocks.seal_alarm_days * 24),
                 skew_ms: f.clocks.skew_minutes * 60_000,
             },
             limits: f.limits,

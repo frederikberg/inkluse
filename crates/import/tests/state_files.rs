@@ -1,12 +1,14 @@
 //! The state directory as an earlier version left it is read by this one,
 //! and a state file that does not parse never stops a run.
 //!
-//! `tests/fixtures/state-0.2/` holds the files an import of version 0.2 left
-//! after two runs over one night of the fixture backup, the owner acts'
-//! memory beside them, and the test keys of that invented archive. Written
-//! by `INKLUSE_WRITE_STATE_FIXTURES=1 cargo test -p inkluse-import --test
-//! state_files` only, and only when a version ships a change to one of
-//! these files: the files of each released version stay as they are.
+//! `tests/fixtures/state-<version>/` holds the files an import of that
+//! version left after two runs over one night of the fixture backup, the
+//! owner acts' memory beside them, and the test keys of that invented
+//! archive. Written by `INKLUSE_WRITE_STATE_FIXTURES=1 cargo test -p
+//! inkluse-import --test state_files` into the newest of [`VERSIONS`] only,
+//! and only when a version ships a change to one of these files (it is
+//! added to the list first): the files of each released version stay as
+//! they are.
 
 mod support;
 
@@ -29,11 +31,15 @@ const IMPORT: Mode = Mode::Import(ImportOptions {
     skip_disappearing: false,
 });
 
-fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/state-0.2")
+/// The versions whose state directory is frozen, oldest first.
+const VERSIONS: [&str; 2] = ["0.2", "0.2.1"];
+
+fn fixture(version: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/state-{version}"))
 }
 
-/// The files of the frozen state directory, relative to it.
+/// The files of the frozen state directory, relative to it; a version
+/// leaves those it writes (`writer/local.salt` only up to 0.2.1).
 const FILES: [&str; 7] = [
     "import.json",
     "passes.json",
@@ -59,9 +65,9 @@ fn write_state_fixtures() {
     inkluse_client::owner::look(&w.vault_store(), &w.owner, &mut memory).unwrap();
     memory.save(&state.join("memory.json")).unwrap();
 
-    let out = fixture();
+    let out = fixture(VERSIONS[VERSIONS.len() - 1]);
     std::fs::create_dir_all(out.join("writer")).unwrap();
-    for f in FILES {
+    for f in FILES.iter().filter(|f| state.join(f).exists()) {
         std::fs::copy(state.join(f), out.join(f)).unwrap();
     }
     let (read_key, device_secret, _) = w.keys();
@@ -76,15 +82,16 @@ fn write_state_fixtures() {
     .unwrap();
 }
 
-/// The frozen state directory, copied into `w`'s, and its keys.
-fn frozen(w: &World) -> (String, Signer) {
+/// The frozen state directory of `version`, copied into `w`'s, and its keys.
+fn frozen(w: &World, version: &str) -> (String, Signer) {
     let state = w.tmp.path().join("state");
     std::fs::create_dir_all(state.join("writer")).unwrap();
-    for f in FILES {
-        std::fs::copy(fixture().join(f), state.join(f)).unwrap();
+    for f in FILES.iter().filter(|f| fixture(version).join(f).exists()) {
+        std::fs::copy(fixture(version).join(f), state.join(f)).unwrap();
     }
     let keys: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(fixture().join("keys.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(fixture(version).join("keys.json")).unwrap())
+            .unwrap();
     let secret = inkluse_core::text::hex_decode(keys["device_secret"].as_str().unwrap()).unwrap();
     (
         keys["read_key"].as_str().unwrap().to_owned(),
@@ -94,8 +101,14 @@ fn frozen(w: &World) -> (String, Signer) {
 
 #[test]
 fn the_files_an_earlier_version_left_are_read_by_this_one() {
+    for version in VERSIONS {
+        files_of(version);
+    }
+}
+
+fn files_of(version: &str) {
     let w = World::new(Vault::Folder);
-    let (read_key, signer) = frozen(&w);
+    let (read_key, signer) = frozen(&w, version);
     let state = w.tmp.path().join("state");
 
     // import.json: the status of two good runs.
@@ -119,9 +132,10 @@ fn the_files_an_earlier_version_left_are_read_by_this_one() {
         WriterConfig {
             software: "test".into(),
             batch_bytes: 1 << 20,
+            seal_every_ms: 7 * 86_400_000,
         },
     )
-    .unwrap();
+    .unwrap_or_else(|e| panic!("{version}: {e}"));
     let ws = writer.status();
     assert_eq!(ws.device, signer.key_set().device_id());
     assert!(ws.newest_seal_wall_ms.is_some());

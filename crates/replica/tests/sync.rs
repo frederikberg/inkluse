@@ -28,6 +28,8 @@ use rusqlite::types::ValueRef;
 const THRESHOLDS: Thresholds = Thresholds {
     warning_ms: 48 * 3_600_000,
     alarm_ms: 72 * 3_600_000,
+    seal_warning_ms: 240 * 3_600_000,
+    seal_alarm_ms: 336 * 3_600_000,
     skew_ms: 300_000,
 };
 const PAGE: u32 = 50;
@@ -101,6 +103,7 @@ fn sync_from(
         page_size: PAGE,
         thresholds: THRESHOLDS,
         from_start,
+        accept_revocation: None,
     };
     sync(replica, store, &bundle(), &options, T0_MS)
 }

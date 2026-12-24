@@ -256,6 +256,7 @@ pub(crate) fn run<S: Source>(
                 WriterConfig {
                     software: cx.software.to_owned(),
                     batch_bytes: cx.config.batch_bytes,
+                    seal_every_ms: cx.config.seal_every(),
                 },
             )
             .map_err(storage)?;

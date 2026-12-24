@@ -77,21 +77,36 @@ pub enum RunEnd {
 }
 
 /// The writer rule (§6.3): the kind of a run's closing checkpoint, from
-/// whether an entry stands unsealed before it.
-pub fn closing_kind(unsealed: bool, end: RunEnd) -> Kind {
+/// whether an entry stands unsealed before it and whether a seal is due by
+/// the writer's seal interval.
+pub fn closing_kind(unsealed: bool, seal_due: bool, end: RunEnd) -> Kind {
     match end {
-        RunEnd::Finished if unsealed => Kind::Seal,
+        RunEnd::Finished if unsealed || seal_due => Kind::Seal,
         _ => Kind::Mark,
     }
 }
 
+/// Whether a seal is due at `now_ms` (§6.3): the device's seal clock, the
+/// wall time of its newest seal or its enrolment time while it has none, is
+/// more than `interval_ms` old.
+pub fn seal_due(
+    newest_seal_ms: Option<i64>,
+    enrolled_at_ms: i64,
+    interval_ms: i64,
+    now_ms: i64,
+) -> bool {
+    now_ms.saturating_sub(newest_seal_ms.unwrap_or(enrolled_at_ms)) > interval_ms
+}
+
 /// Checks one run, the records of one epoch from its open to its final
 /// checkpoint, against the writer rule (§6.3), given whether an entry stood
-/// unsealed when it began; a run is taken to have had the time its first
+/// unsealed when it began and whether a seal was due by the writer's seal
+/// interval when it closed; a run is taken to have had the time its first
 /// seal takes. Returns whether an entry stands unsealed after it. Judges do
 /// not apply this rule; it states what an honest writer writes.
 pub fn check_run<B: AsRef<[u8]>>(
     unsealed_before: bool,
+    seal_due: bool,
     run: &[B],
     end: RunEnd,
 ) -> Result<bool, Error> {
@@ -109,13 +124,16 @@ pub fn check_run<B: AsRef<[u8]>>(
         }
         if kind.is_checkpoint() {
             if rec.checkpoint_msg()?.is_final {
-                if kind != closing_kind(unsealed, end) {
-                    return Err(Error::Rule(match (end, unsealed) {
-                        (RunEnd::Cancelled, _) => "a cancelled run closes with a seal",
-                        (RunEnd::Finished, true) => {
+                if kind != closing_kind(unsealed, seal_due, end) {
+                    return Err(Error::Rule(match (end, unsealed, seal_due) {
+                        (RunEnd::Cancelled, _, _) => "a cancelled run closes with a seal",
+                        (RunEnd::Finished, true, _) => {
                             "a run closes with a mark while an entry stands unsealed"
                         }
-                        (RunEnd::Finished, false) => {
+                        (RunEnd::Finished, false, true) => {
+                            "a run closes with a mark while a seal is due"
+                        }
+                        (RunEnd::Finished, false, false) => {
                             "a run closes with a seal while no entry stands unsealed"
                         }
                     }));
@@ -310,8 +328,8 @@ impl Writer {
     }
 
     /// The kind of the closing checkpoint of a run ending now (§6.3).
-    pub fn closing_kind(&self, end: RunEnd) -> Kind {
-        closing_kind(self.unsealed(), end)
+    pub fn closing_kind(&self, seal_due: bool, end: RunEnd) -> Kind {
+        closing_kind(self.unsealed(), seal_due, end)
     }
 
     /// An epoch is open and has not ended.
@@ -735,7 +753,7 @@ mod tests {
         let mut outbox = vec![w.open(T0, "test", pin()).unwrap()];
         outbox.push(w.append(b"one", T0 + 1).unwrap());
         assert!(w.unsealed());
-        let end = w.closing_kind(RunEnd::Cancelled);
+        let end = w.closing_kind(false, RunEnd::Cancelled);
         assert_eq!(end, Kind::Mark);
         outbox.push(w.checkpoint(end, true, input(T0 + 2)).unwrap());
         let run1 = outbox.len();
@@ -747,31 +765,39 @@ mod tests {
         outbox.push(w.checkpoint(Kind::Seal, false, input(T0 + 4)).unwrap());
         assert!(!w.unsealed());
         outbox.push(w.append(b"two", T0 + 5).unwrap());
-        let end = w.closing_kind(RunEnd::Finished);
+        let end = w.closing_kind(false, RunEnd::Finished);
         assert_eq!(end, Kind::Seal);
         outbox.push(w.checkpoint(end, true, input(T0 + 6)).unwrap());
         let run2 = outbox.len();
         // A run that writes nothing closes with a mark.
-        assert_eq!(w.closing_kind(RunEnd::Finished), Kind::Mark);
+        assert_eq!(w.closing_kind(false, RunEnd::Finished), Kind::Mark);
         outbox.push(w.open(T0 + 7, "test", pin()).unwrap());
         outbox.push(w.checkpoint(Kind::Mark, true, input(T0 + 8)).unwrap());
 
         assert_eq!(
-            check_run(false, &outbox[..run1], RunEnd::Cancelled),
+            check_run(false, false, &outbox[..run1], RunEnd::Cancelled),
             Ok(true)
         );
         assert_eq!(
-            check_run(true, &outbox[run1..run2], RunEnd::Finished),
+            check_run(true, false, &outbox[run1..run2], RunEnd::Finished),
             Ok(false)
         );
         assert_eq!(
-            check_run(false, &outbox[run2..], RunEnd::Finished),
+            check_run(false, false, &outbox[run2..], RunEnd::Finished),
             Ok(false)
         );
-        assert!(check_run(false, &outbox[..run1], RunEnd::Finished).is_err());
-        assert!(check_run(false, &outbox[run2..], RunEnd::Cancelled).is_ok());
-        assert!(check_run(true, &outbox[run2..], RunEnd::Finished).is_err());
-        assert!(check_run(false, &outbox[..run1 - 1], RunEnd::Cancelled).is_err());
+        assert!(check_run(false, false, &outbox[..run1], RunEnd::Finished).is_err());
+        assert!(check_run(false, false, &outbox[run2..], RunEnd::Cancelled).is_ok());
+        assert!(check_run(true, false, &outbox[run2..], RunEnd::Finished).is_err());
+        assert!(check_run(false, false, &outbox[..run1 - 1], RunEnd::Cancelled).is_err());
+        // With a seal due, a run that writes nothing closes with a seal, and
+        // a cancelled one still with a mark.
+        assert_eq!(w.closing_kind(true, RunEnd::Finished), Kind::Seal);
+        assert_eq!(w.closing_kind(true, RunEnd::Cancelled), Kind::Mark);
+        assert!(check_run(false, true, &outbox[run2..], RunEnd::Finished).is_err());
+        assert!(check_run(false, true, &outbox[run2..], RunEnd::Cancelled).is_ok());
+        assert!(seal_due(Some(T0), 0, 10, T0 + 11) && !seal_due(Some(T0), 0, 10, T0 + 10));
+        assert!(seal_due(None, T0, 10, T0 + 11));
         let (pos, _) = recompute(&outbox, &s.tenant, &w.device()).unwrap();
         assert_eq!(pos, w.position());
     }

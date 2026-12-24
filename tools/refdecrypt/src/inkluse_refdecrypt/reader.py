@@ -712,9 +712,10 @@ def stands_unsealed(before: bool, kind: str) -> bool:
     return before
 
 
-def check_run(unsealed_before: bool, run: Sequence[bytes], cancelled: bool) -> bool:
+def check_run(unsealed_before: bool, seal_due: bool, run: Sequence[bytes], cancelled: bool) -> bool:
     """Checks one run (one epoch, open to final checkpoint) against the writer
-    rule, taking the run to have had the time its first seal takes; returns
+    rule, given whether a seal was due by the writer's seal interval when it
+    closed, taking the run to have had the time its first seal takes; returns
     whether an entry stands unsealed after it."""
     unsealed = unsealed_before
     first_checkpoint = True
@@ -728,7 +729,7 @@ def check_run(unsealed_before: bool, run: Sequence[bytes], cancelled: bool) -> b
             raise FormatError("a run is one epoch from its open")
         if kind in ("mark", "seal"):
             if parse("Checkpoint", p.msg).boolean(5):
-                want = "seal" if unsealed and not cancelled else "mark"
+                want = "seal" if (unsealed or seal_due) and not cancelled else "mark"
                 if kind != want:
                     raise FormatError(f"the run closes with a {kind}, the rule asks a {want}")
                 closed = True
@@ -749,16 +750,25 @@ class Thresholds:
 
     warning_ms: int
     alarm_ms: int
+    seal_warning_ms: int
+    seal_alarm_ms: int
     skew_ms: int
 
     def level(self, clock_ms: int, now_ms: int) -> str:
-        """fresh, warning or alarm for a clock read at now_ms."""
-        age = now_ms - clock_ms
-        if age > self.alarm_ms:
-            return "alarm"
-        if age > self.warning_ms:
-            return "warning"
-        return "fresh"
+        """fresh, warning or alarm for a device or source clock read at now_ms."""
+        return _level(now_ms - clock_ms, self.warning_ms, self.alarm_ms)
+
+    def seal_level(self, clock_ms: int, now_ms: int) -> str:
+        """fresh, warning or alarm for a seal clock read at now_ms."""
+        return _level(now_ms - clock_ms, self.seal_warning_ms, self.seal_alarm_ms)
+
+
+def _level(age: int, warning_ms: int, alarm_ms: int) -> str:
+    if age > alarm_ms:
+        return "alarm"
+    if age > warning_ms:
+        return "warning"
+    return "fresh"
 
 
 IMPORT_FAILED = 3
@@ -768,6 +778,7 @@ IMPORT_FAILED = 3
 class NewestCheckpoint:
     """The fields of a device's newest checkpoint the judge reads."""
 
+    generation: int
     wall_time_ms: int
     source_as_of_ms: int
     last_import: int
@@ -778,11 +789,18 @@ def judge(
     revoked: bool,
     enrolled_at_ms: int,
     newest: NewestCheckpoint | None,
+    newest_seal_ms: int | None,
+    generation_retired_at_ms: int | None,
     t: Thresholds,
     now_ms: int,
 ) -> dict[str, object]:
-    """One device's two clocks: {"verdict": "not_judged" | "unverified"}, or
-    {"verdict": "judged", "device": level, "source": level, "failed": bool}."""
+    """One device's three clocks and whether it writes on behind a rotation:
+    {"verdict": "not_judged" | "unverified"}, or {"verdict": "judged",
+    "device": level, "source": level, "seal": level, "failed": bool,
+    "behind_rotation": bool}. `newest_seal_ms` is the wall time of the newest
+    seal whose three signatures verified; `generation_retired_at_ms` the
+    issued_at_ms of the first directory version that retires the newest
+    checkpoint's generation."""
     if revoked or not watched:
         return {"verdict": "not_judged"}
     if newest is not None and newest.wall_time_ms > now_ms + t.skew_ms:
@@ -792,11 +810,21 @@ def judge(
         source_clock = enrolled_at_ms
     else:
         source_clock = newest.source_as_of_ms
+    failed = newest is not None and newest.last_import == IMPORT_FAILED
+    behind_rotation = (
+        not failed
+        and newest is not None
+        and generation_retired_at_ms is not None
+        and newest.wall_time_ms > generation_retired_at_ms + t.warning_ms
+    )
+    seal_clock = enrolled_at_ms if newest_seal_ms is None else newest_seal_ms
     return {
         "verdict": "judged",
         "device": t.level(device_clock, now_ms),
         "source": t.level(source_clock, now_ms),
-        "failed": newest is not None and newest.last_import == IMPORT_FAILED,
+        "seal": t.seal_level(seal_clock, now_ms),
+        "failed": failed,
+        "behind_rotation": behind_rotation,
     }
 
 

@@ -246,6 +246,18 @@
       },
       "n": 64,
       "output": "62120b798e5ddf71a04da353ff93d78d6235b960f4f80c5d4eb216230391320d904de94e527fb23fba69dfcc65c7d47effe9f05c3e4a8ca65a4efa0c9f37ab29"
+    },
+    {
+      "ikm": "",
+      "key": "be4ff246361112512426dafd0bf4db88f96ab9930678a7bb6e857c2f8a051dfec0213aa4cc6f69d76c3e1be3c501536482909577db4634095f64e3a06babe3b9",
+      "label": {
+        "fields": [
+          "626c6f622d736563726574"
+        ],
+        "name": "local-seal"
+      },
+      "n": 64,
+      "output": "8ee24bbb71dff62c97427c027313746cdec85e5b3854071582f093e02d67e49fccb723176b09a4fb4117a390de4bdacc2e4776bb1b77890dc5384a2ebda60b7b"
     }
   ],
   "label": [

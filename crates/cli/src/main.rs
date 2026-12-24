@@ -231,6 +231,10 @@ enum Cmd {
         /// Read the vault from its first record again
         #[arg(long)]
         from_start: bool,
+        /// Apply this device's revocation although it cuts below a seal the
+        /// local copy verified: what it archived after the cut leaves the copy
+        #[arg(long, value_name = "DEVICE")]
+        accept_revocation: Option<String>,
     },
     /// Full-text search: every term must match a word start, or (three
     /// characters or more) any part of a word
@@ -533,6 +537,10 @@ enum DeviceCmd {
         /// The device is lost or stolen
         #[arg(long)]
         lost: bool,
+        /// With --lost, for a device the vault shows records of but no
+        /// valid seal: nothing it ever archived counts any more
+        #[arg(long, requires = "lost")]
+        no_valid_seal: bool,
         /// Do not ask before signing
         #[arg(long)]
         yes: bool,
@@ -580,7 +588,10 @@ fn run(cli: Cli) -> fail::Result<Code> {
         Cmd::SignIns {
             end: Some(SignInsCmd::End { id }),
         } => sign_ins::end(&cfg, j, &id),
-        Cmd::Sync { from_start } => read::sync(&cfg, j, from_start),
+        Cmd::Sync {
+            from_start,
+            accept_revocation,
+        } => read::sync(&cfg, j, from_start, accept_revocation.as_deref()),
         Cmd::Search {
             terms,
             filter,
@@ -629,9 +640,12 @@ fn run(cli: Cli) -> fail::Result<Code> {
         Cmd::ReadKey { to } => owner::read_key(&cfg, j, &to),
         Cmd::Rotate { read_key_to, yes } => owner::rotate(&cfg, j, read_key_to.as_deref(), yes),
         Cmd::Device(DeviceCmd::List) => owner::device_list(&cfg, j),
-        Cmd::Device(DeviceCmd::Retire { device, lost, yes }) => {
-            owner::device_retire(&cfg, j, &device, lost, yes)
-        }
+        Cmd::Device(DeviceCmd::Retire {
+            device,
+            lost,
+            no_valid_seal,
+            yes,
+        }) => owner::device_retire(&cfg, j, &device, lost, no_valid_seal, yes),
         Cmd::Redact {
             chat,
             author,

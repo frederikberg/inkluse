@@ -578,12 +578,27 @@ def test_scenario_runs() -> None:
     unsealed = False
     for c in v["runs"]:
         assert c["unsealed_before"] == unsealed
-        unsealed = r.check_run(unsealed, [x(b) for b in c["records"]], c["end"] == "cancelled")
+        unsealed = r.check_run(
+            unsealed, c["seal_due"], [x(b) for b in c["records"]], c["end"] == "cancelled"
+        )
         assert unsealed == c["unsealed_after"], c["epoch"]
+    for c in v["runs_seal_due"]:
+        after = r.check_run(
+            c["unsealed_before"],
+            c["seal_due"],
+            [x(b) for b in c["records"]],
+            c["end"] == "cancelled",
+        )
+        assert after == c["unsealed_after"]
     for c in v["runs_invalid"]:
         assert c["unsealed_before"] == v["runs"][c["after_runs"] - 1]["unsealed_after"]
         with pytest.raises(FormatError):
-            r.check_run(c["unsealed_before"], [x(b) for b in c["records"]], c["end"] == "cancelled")
+            r.check_run(
+                c["unsealed_before"],
+                c["seal_due"],
+                [x(b) for b in c["records"]],
+                c["end"] == "cancelled",
+            )
         # The rule binds writers; every judge accepts the run's records.
         j = _judge()
         head = _apply(_batches(v, len(v["batches"])), j)
@@ -597,7 +612,16 @@ def test_scenario_judge() -> None:
         t = r.Thresholds(**c["thresholds"])
         d = c["device"]
         newest = None if d["newest"] is None else r.NewestCheckpoint(**d["newest"])
-        got = r.judge(d["watched"], d["revoked"], d["enrolled_at_ms"], newest, t, c["now_ms"])
+        got = r.judge(
+            d["watched"],
+            d["revoked"],
+            d["enrolled_at_ms"],
+            newest,
+            d["newest_seal_ms"],
+            d["generation_retired_at_ms"],
+            t,
+            c["now_ms"],
+        )
         assert got == c["health"], c["reason"]
 
 

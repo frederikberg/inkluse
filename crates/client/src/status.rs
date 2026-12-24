@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use inkluse_core::directory::{Revocation, VerifiedDirectory, check_candidate};
+use inkluse_core::directory::{Revocation, VerifiedDirectory, check_candidate, note_retirements};
 use inkluse_core::keys::{DeviceId, OwnerAnchor, tenant_id};
 use inkluse_core::record::{Kind, Pin, Position, Record};
 use inkluse_core::statement::{REDACTION, redaction_number, verify_statement};
@@ -378,6 +378,9 @@ pub enum Outcome {
     Stale,
     /// A watched device's last run failed.
     Failed,
+    /// A watched device writes on in a key generation the device list
+    /// retired: a read key from before that rotation reads what it writes.
+    BehindRotation,
     /// Something did not verify, or a signed time lies in the future.
     Unverified,
     /// The device list or a stream went backwards against the memory, or a
@@ -398,8 +401,17 @@ impl StatusReport {
             let o = match d.verdict.health {
                 Health::NotJudged => Outcome::Ok,
                 Health::Unverified => Outcome::Unverified,
+                Health::Judged {
+                    behind_rotation: true,
+                    ..
+                } => Outcome::BehindRotation,
                 Health::Judged { failed: true, .. } => Outcome::Failed,
-                Health::Judged { device, source, .. } => match device.max(source) {
+                Health::Judged {
+                    device,
+                    source,
+                    seal,
+                    ..
+                } => match device.max(source).max(seal) {
                     Level::Alarm => Outcome::Stale,
                     Level::Warning => Outcome::Warning,
                     Level::Fresh => Outcome::Ok,
@@ -454,6 +466,10 @@ pub fn status(
     let directory_alarm = memory.check_chain(&chain);
     alarms.extend(directory_alarm.clone());
     let dir = chain.last().expect("latest ≥ 1");
+    let mut retired = BTreeMap::new();
+    for d in &chain {
+        note_retirements(&mut retired, d);
+    }
     let known: Vec<[u8; 128]> = chain.iter().map(|d| d.pin.body_hash).collect();
     let floor = memory.directory().map_or(0, |p| p.version.min(latest));
 
@@ -538,6 +554,7 @@ pub fn status(
             if newest.is_none_or(|n| pos > n) {
                 newest = Some(pos);
                 clock.checkpoint_wall_ms = Some(m.wall_time_ms);
+                clock.checkpoint_generation = Some(pos.generation);
                 clock.source_as_of_ms = m.raw.source_as_of_ms;
                 clock.last_import = m.raw.last_import;
                 clock.newest_is_seal =
@@ -563,7 +580,7 @@ pub fn status(
             newest_checkpoint: newest.as_ref().map(pos3),
             newest_seal: newest_seal.as_ref().map(pos3),
             clock,
-            verdict: judge(&clock, d, &config.thresholds, now_ms),
+            verdict: judge(&clock, d, &retired, &config.thresholds, now_ms),
         });
     }
 

@@ -96,26 +96,7 @@ pub fn open_local(cfg: &Config, rk: &ReadKey) -> Result<Replica> {
     }
 }
 
-/// Milliseconds since the epoch as ISO 8601 in UTC.
-pub fn iso(ms: i64) -> String {
-    let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    let s = rem / 1000;
-    format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
-        s / 3600,
-        s / 60 % 60,
-        s % 60
-    )
-}
+pub use inkluse_client::iso;
 
 /// How far the local copy is complete and how far to trust it, as of now:
 /// part of every document read from it. The verdicts are the client's judge
@@ -154,13 +135,19 @@ fn archive(cfg: &Config, replica: &Replica, rk: &ReadKey) -> Result<Value> {
             Health::Judged {
                 device,
                 source,
+                seal,
                 failed,
+                behind_rotation,
             } => {
                 judged = true;
                 reasons.extend(level(device, "phone_clock_warning", "phone_clock_alarm"));
                 reasons.extend(level(source, "source_clock_warning", "source_clock_alarm"));
+                reasons.extend(level(seal, "seal_clock_warning", "seal_clock_alarm"));
                 if failed {
                     reasons.push("last_run_failed");
+                }
+                if behind_rotation {
+                    reasons.push("behind_rotation");
                 }
             }
         }
@@ -178,6 +165,8 @@ fn archive(cfg: &Config, replica: &Replica, rk: &ReadKey) -> Result<Value> {
             "revoked": d.revoked,
             "phone_clock_ms": d.clock.checkpoint_wall_ms,
             "source_clock_ms": (d.clock.source_as_of_ms > 0).then_some(d.clock.source_as_of_ms),
+            "seal_clock_ms": d.clock.newest_seal_wall_ms,
+            "generation": d.clock.checkpoint_generation,
             "health": d.verdict.health,
             "seal_class": d.verdict.class,
         }));
@@ -198,6 +187,28 @@ fn archive(cfg: &Config, replica: &Replica, rk: &ReadKey) -> Result<Value> {
         "seal_class": seal_class,
         "devices": shown,
     }))
+}
+
+/// What a person does about a device that writes on behind a rotation, from
+/// its document (`device`, `health`, `generation`).
+pub fn behind_rotation_line(dev: &Value) -> Option<String> {
+    (dev["health"]["behind_rotation"] == json!(true)
+        || dev["verdict"]["health"]["behind_rotation"] == json!(true))
+    .then(|| {
+        let generation = dev["generation"]
+            .as_u64()
+            .or(dev["clock"]["checkpoint_generation"].as_u64())
+            .map_or("an older".into(), |g| g.to_string());
+        format!(
+            "ROTATION NOT SEEN: device {} writes on under key generation {generation}, which the \
+             device list retired: a read key from before that rotation still reads what it \
+             writes. The vault has not shown it the new device list. Open Inkluse on that \
+             phone: if it does not ask for the archive key (The archive got a new key) on its \
+             next run, the vault withholds the device list from it, and the old read key reads \
+             on.\n",
+            dev["device"].as_str().unwrap_or("?")
+        )
+    })
 }
 
 /// The line a table starts with: the same state, for a person.
@@ -248,7 +259,20 @@ pub fn floor(
     Ok(floor)
 }
 
-pub fn sync(cfg: &Config, j: bool, from_start: bool) -> Result<Code> {
+pub fn sync(
+    cfg: &Config,
+    j: bool,
+    from_start: bool,
+    accept_revocation: Option<&str>,
+) -> Result<Code> {
+    let accept_revocation = accept_revocation
+        .map(|d| {
+            inkluse_core::text::hex_decode(d)
+                .ok()
+                .and_then(|b| b.try_into().ok())
+                .ok_or_else(|| Fail::usage(format!("`{d}` is not a device id (32 hex characters)")))
+        })
+        .transpose()?;
     let rk = vault::read_key(cfg)?;
     let oa = rk.owner_anchor;
     let anchor_text = encode(TextKind::OwnerAnchor, &oa)?;
@@ -284,6 +308,7 @@ pub fn sync(cfg: &Config, j: bool, from_start: bool) -> Result<Code> {
         page_size: cfg.page_size,
         thresholds: cfg.thresholds,
         from_start,
+        accept_revocation,
     };
     let synced = match inkluse_replica::sync::sync(&mut replica, store.as_ref(), &rk, &options, now)
     {
@@ -325,6 +350,9 @@ pub fn sync(cfg: &Config, j: bool, from_start: bool) -> Result<Code> {
         "no_key": synced.no_key,
         "findings": report.findings,
     });
+    let doc_behind_rotation = doc["archive"]["reasons"]
+        .as_array()
+        .is_some_and(|r| r.contains(&json!("behind_rotation")));
     emit(j, "sync", doc, |d| {
         let mut s = archive_line(&d["archive"]);
         s.push_str(&pairs(
@@ -349,12 +377,21 @@ pub fn sync(cfg: &Config, j: bool, from_start: bool) -> Result<Code> {
         for f in d["findings"].as_array().into_iter().flatten() {
             s.push_str(&format!("finding: {}\n", output::cell(f)));
         }
+        for dev in d["archive"]["devices"].as_array().into_iter().flatten() {
+            s.extend(behind_rotation_line(dev));
+        }
         s
     });
     if let Some(Err(e)) = current {
         return Err(e.into());
     }
-    Ok(if verified { Code::Ok } else { Code::Unverified })
+    Ok(if !verified {
+        Code::Unverified
+    } else if doc_behind_rotation {
+        Code::BehindRotation
+    } else {
+        Code::Ok
+    })
 }
 
 fn message_rows(messages: &[Value]) -> String {

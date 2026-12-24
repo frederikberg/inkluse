@@ -148,16 +148,17 @@ impl Owner {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let payload = Zeroizing::new(
-            proto::ReadKey {
-                owner_anchor: self.owner_anchor.to_vec().into(),
-                vault: vault.to_owned(),
-                keys,
-                floor: Some(directory.pin.to_proto()),
-                issued_at_ms: now_ms,
-            }
-            .encode_to_vec(),
-        );
+        let message = proto::ReadKey {
+            owner_anchor: self.owner_anchor.to_vec().into(),
+            vault: vault.to_owned(),
+            keys,
+            floor: Some(directory.pin.to_proto()),
+            issued_at_ms: now_ms,
+        };
+        let payload = Zeroizing::new(message.encode_to_vec());
+        for k in message.keys {
+            inkluse_core::wipe(k.reader_key);
+        }
         Ok(Zeroizing::new(encode(TextKind::ReadKey, &payload)?))
     }
 }
@@ -249,6 +250,8 @@ pub struct DeviceView {
     /// Records after the newest seal, when the stream's head is in the
     /// seal's epoch; `None` where that is not known without reading it.
     pub records_after_last_seal: Option<u32>,
+    /// The vault holds records of this device.
+    pub has_records: bool,
     /// The writer's own name for itself ("Inkluse for iPhone 0.2.0") from
     /// the open record of its newest epoch, verified; `None` where the vault
     /// serves no such record or its signatures fail.
@@ -272,8 +275,13 @@ pub enum OtherAction {
     /// The device goes out of use: `watched` off; it stays enrolled.
     StopWatching,
     /// The device is lost: revoked at its last valid seal, and a new
-    /// generation starts.
+    /// generation starts. Refused when the vault shows no valid seal of a
+    /// stream it holds records of: that would revoke everything it wrote.
     Revoke,
+    /// As [`OtherAction::Revoke`], at exactly the cut the caller showed
+    /// the owner (`None`: no valid seal, nothing of it counts); refused when
+    /// the vault's newest seal of the device is another.
+    RevokeAt(Option<Position>),
 }
 
 /// The outcome of an act that ends with a read key.
@@ -391,19 +399,19 @@ fn device_mut<'b>(body: &'b mut proto::Directory, id: &DeviceId) -> Option<&'b m
 }
 
 /// The newest verified seal of `entry`'s stream as the place shows it, as a
-/// revocation names it; checked against the memory.
+/// revocation names it; checked against the memory, and against `expected`,
+/// the cut the owner was shown, when given. Without one, "no valid seal" is
+/// refused for a stream the place holds records of.
 fn last_valid_seal(
     place: &dyn Place,
     owner: &Owner,
     entry: &inkluse_core::directory::DeviceEntry,
     memory: &Memory,
+    expected: Option<Option<Position>>,
 ) -> Result<proto::device::RevokedAt> {
     let summary = place.store().tenant_summary()?;
-    let seal = summary
-        .streams
-        .iter()
-        .find(|s| s.device == entry.id)
-        .and_then(|s| s.newest_seal.as_ref());
+    let stream = summary.streams.iter().find(|s| s.device == entry.id);
+    let seal = stream.and_then(|s| s.newest_seal.as_ref());
     let verified = match seal {
         None => None,
         Some(r) => {
@@ -431,6 +439,29 @@ fn last_valid_seal(
                 remembered.seq
             )));
         }
+    }
+    let at = verified.map(|(p, _)| p);
+    match expected {
+        Some(e) if e != at => {
+            return Err(Error::Alarm(format!(
+                "the vault now shows device {}'s last valid seal at {} instead of {}: nothing \
+                 was signed",
+                hex_encode(&entry.id),
+                cut_text(at),
+                cut_text(e)
+            )));
+        }
+        None if at.is_none() && stream.is_some_and(|s| s.head.is_some()) => {
+            return Err(Error::Alarm(format!(
+                "the vault holds records of device {} but shows no valid seal of it: revoking it \
+                 now would drop everything it ever archived from every copy. Nothing was signed. \
+                 If that is meant, revoke it on a computer with `inkluse device retire {} --lost \
+                 --no-valid-seal`",
+                hex_encode(&entry.id),
+                hex_encode(&entry.id)
+            )));
+        }
+        _ => {}
     }
     Ok(match verified {
         None => proto::device::RevokedAt::NoValidSeal(true),
@@ -468,8 +499,12 @@ fn apply_actions(
             OtherAction::StopWatching => {
                 device_mut(body, id).expect("listed").watched = false;
             }
-            OtherAction::Revoke => {
-                let at = last_valid_seal(place, owner, entry, memory)?;
+            OtherAction::Revoke | OtherAction::RevokeAt(_) => {
+                let expected = match action {
+                    OtherAction::RevokeAt(e) => Some(*e),
+                    _ => None,
+                };
+                let at = last_valid_seal(place, owner, entry, memory, expected)?;
                 let d = device_mut(body, id).expect("listed");
                 d.status = proto::DeviceStatus::Revoked as i32;
                 d.revoked_at = Some(at);
@@ -481,6 +516,13 @@ fn apply_actions(
         next_generation(body);
     }
     Ok(revoked)
+}
+
+fn cut_text(at: Option<Position>) -> String {
+    match at {
+        Some(p) => format!("{}/{}/{}", p.generation, p.epoch, p.seq),
+        None => "none".into(),
+    }
 }
 
 fn issued(
@@ -565,6 +607,7 @@ pub fn look(place: &dyn Place, owner: &Owner, memory: &mut Memory) -> Result<Arc
             last_seal_at_ms: seal.map(|(_, t)| t),
             last_seal: seal.map(|(p, _)| p),
             records_after_last_seal,
+            has_records: head.is_some(),
             software,
         });
     }

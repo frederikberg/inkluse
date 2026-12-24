@@ -25,4 +25,4 @@ pub mod store;
 pub mod writer;
 
 pub use error::{Error, Result};
-pub use rules::now_ms;
+pub use rules::{iso, now_ms};

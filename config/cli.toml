@@ -65,6 +65,12 @@ timeout_seconds = 300
 # (the newest backup it archived): first a warning, then an alarm.
 warning_hours = 48
 alarm_hours = 72
+# A watched device's seal clock: its newest seal with all three signatures,
+# which a phone writes at least once a week. Its age bounds what a forger of
+# Ed25519 signatures could add or hold back unnoticed: first a warning, then
+# an alarm.
+seal_warning_days = 10
+seal_alarm_days = 14
 # A signed time further ahead of this machine's clock makes a device
 # unverified.
 skew_minutes = 5

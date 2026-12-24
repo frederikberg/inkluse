@@ -418,6 +418,8 @@ pub fn generate(out: &Path, p: &Params) -> Result<Fixture, Error> {
     let config = WriterConfig {
         software: SOFTWARE.into(),
         batch_bytes: 64 * 1024,
+        // The fixtures' runs seal by what stands unsealed only.
+        seal_every_ms: i64::MAX,
     };
     let state = out.join("state");
     DeviceWriter::init(&state.join("main"))?;

@@ -35,10 +35,13 @@ pub enum Code {
     NotConfigured = 10,
     /// The read key cannot read the archive's current generation.
     OldReadKey = 11,
+    /// A watched device writes on in a key generation the device list
+    /// retired: a read key from before that rotation reads what it writes.
+    BehindRotation = 12,
 }
 
 impl Code {
-    const ALL: [Code; 12] = [
+    const ALL: [Code; 13] = [
         Code::Ok,
         Code::Error,
         Code::Usage,
@@ -51,6 +54,7 @@ impl Code {
         Code::Locked,
         Code::NotConfigured,
         Code::OldReadKey,
+        Code::BehindRotation,
     ];
 
     pub fn help() -> String {
@@ -70,6 +74,7 @@ impl Code {
                     Code::Locked => "the read key is locked",
                     Code::NotConfigured => "not configured",
                     Code::OldReadKey => "a newer read key is needed",
+                    Code::BehindRotation => "a device writes on under a retired key generation",
                 };
                 format!("{} {what}", *c as u8)
             })
@@ -85,6 +90,7 @@ impl From<Outcome> for Code {
             Outcome::Warning => Code::Warning,
             Outcome::Stale => Code::Stale,
             Outcome::Failed => Code::Failed,
+            Outcome::BehindRotation => Code::BehindRotation,
             Outcome::Unverified => Code::Unverified,
             Outcome::Rollback => Code::Rollback,
         }

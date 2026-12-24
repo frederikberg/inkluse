@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use inkluse_core::chain::{ChainKey, t_next};
-use inkluse_core::directory::{Revocation, VerifiedDirectory, check_candidate};
+use inkluse_core::directory::{Revocation, VerifiedDirectory, check_candidate, note_retirements};
 use inkluse_core::keys::{DeviceId, OwnerAnchor, ReaderKey, TenantId, tenant_id};
 use inkluse_core::proto;
 use inkluse_core::record::{Header, Kind, Pin, Position, Record};
@@ -173,13 +173,25 @@ pub enum Finding {
     HeadMismatch { device: String, detail: String },
     /// A revoked device's stream does not reach its last valid seal.
     RevokedStreamCut { device: String },
+    /// The device list revokes a device below a seal this reader verified
+    /// with all three signatures (`cut` is the last valid seal it names,
+    /// none for "no valid seal"). Nothing is retracted until the owner
+    /// accepts it ([`Reader::accept_revocation`]).
+    RevocationBelowSeal {
+        device: String,
+        verified_seal: [u32; 3],
+        verified_seal_wall_ms: i64,
+        cut: Option<[u32; 3]>,
+    },
 }
 
 impl Finding {
     pub fn stops(&self) -> bool {
         matches!(
             self,
-            Finding::DirectoryRollback { .. } | Finding::DirectoryFork { .. }
+            Finding::DirectoryRollback { .. }
+                | Finding::DirectoryFork { .. }
+                | Finding::RevocationBelowSeal { .. }
         )
     }
 }
@@ -280,6 +292,11 @@ struct ReaderState {
     /// again, opened.
     #[serde(default)]
     keyless: BTreeSet<u32>,
+    /// When the directory chain first retired each generation; `None` in a
+    /// state written before it was kept, filled from version 1 at the next
+    /// directory refresh.
+    #[serde(default)]
+    retired: Option<BTreeMap<u32, i64>>,
 }
 
 const STATE_FORMAT: u32 = 1;
@@ -295,6 +312,11 @@ pub struct Reader {
     redeliver: BTreeSet<u32>,
     /// A device whose records syncs do not ask for ([`Reader::leave_out`]).
     left_out: Option<DeviceId>,
+    /// Revocations that cut below a seal verified in full are applied only
+    /// for these devices ([`Reader::accept_revocation`]), or for every
+    /// device after [`Reader::follow_revocations`].
+    accepted: BTreeSet<DeviceId>,
+    follow_revocations: bool,
 }
 
 /// An entry's content once its generation's key was tried.
@@ -376,6 +398,32 @@ fn served_of(s: &str) -> Result<Served> {
         .ok_or_else(|| Error::Protocol("reader state: a frame does not decode".into()))
 }
 
+/// What a revocation below a verified seal means, for the person who must
+/// decide on it.
+fn revocation_sentence(f: &Finding) -> String {
+    let Finding::RevocationBelowSeal {
+        device,
+        verified_seal,
+        verified_seal_wall_ms,
+        cut,
+    } = f
+    else {
+        unreachable!("only revocations below a seal")
+    };
+    let at = match cut {
+        Some(c) => format!("at its seal {c:?}"),
+        None => "with no valid seal".into(),
+    };
+    format!(
+        "the device list revokes device {device} {at}, below its seal {verified_seal:?} of {} \
+         that this copy verified with all three signatures. Nothing was removed. Accepting the \
+         revocation removes from this copy what that device archived after the cut: accept it \
+         only if its owner answered it as lost and means that cut; otherwise the vault showed \
+         the device that answered an older seal than it holds",
+        crate::iso(*verified_seal_wall_ms)
+    )
+}
+
 fn consumer_err(e: ConsumerError) -> Error {
     Error::Consumer(e)
 }
@@ -414,7 +462,22 @@ impl Reader {
             directory,
             redeliver: BTreeSet::new(),
             left_out: None,
+            accepted: BTreeSet::new(),
+            follow_revocations: false,
         })
+    }
+
+    /// Applies the revocation of `device` even where it cuts below a seal
+    /// this reader verified in full: the owner confirmed the cut.
+    pub fn accept_revocation(&mut self, device: DeviceId) {
+        self.accepted.insert(device);
+    }
+
+    /// Applies every revocation as the directory names it, for a reader
+    /// whose consumer keeps nothing a revocation could take from its owner
+    /// (a phone's index, which learns the other devices' records).
+    pub fn follow_revocations(&mut self) {
+        self.follow_revocations = true;
     }
 
     /// Leaves `device`'s records out of every later sync of this reader: a
@@ -498,13 +561,23 @@ impl Reader {
             .iter()
             .map(|d| {
                 let st = self.state.devices.get(&hex(&d.id));
-                let clock = st.map(|s| s.clock).unwrap_or_default();
+                let mut clock = st.map(|s| s.clock).unwrap_or_default();
+                let head = st.and_then(|s| s.head.as_ref()).map(|h| h.pos);
+                // A clock persisted before the generation was kept: the
+                // head is the newest checkpoint.
+                clock.checkpoint_generation = clock.checkpoint_generation.or(head.map(|p| p[0]));
                 DeviceReport {
                     device: hex(&d.id),
                     revoked: d.revoked.is_some(),
-                    head: st.and_then(|s| s.head.as_ref()).map(|h| h.pos),
+                    head,
                     clock,
-                    verdict: judge(&clock, d, thresholds, now_ms),
+                    verdict: judge(
+                        &clock,
+                        d,
+                        self.state.retired.as_ref().unwrap_or(&BTreeMap::new()),
+                        thresholds,
+                        now_ms,
+                    ),
                 }
             })
             .collect()
@@ -562,7 +635,7 @@ impl Reader {
         self.refresh_directory(store, report)?;
         self.load_redactions(store, consumer, report)?;
         report.redactions = self.state.redactions.len();
-        self.apply_revocations(consumer)?;
+        self.apply_revocations(consumer, report)?;
 
         loop {
             let page = match &self.left_out {
@@ -617,7 +690,7 @@ impl Reader {
             });
         if unknown {
             self.refresh_directory(store, report)?;
-            self.apply_revocations(consumer)?;
+            self.apply_revocations(consumer, report)?;
         }
         // Records kept from a sync that stopped come no more from the store.
         self.process_all(store, consumer, report)?;
@@ -692,11 +765,23 @@ impl Reader {
                 );
             }
         }
+        // A state that does not know when its generations were retired reads
+        // the chain from version 1 again, and checks it against the hashes it
+        // verified.
+        let from = if self.state.retired.is_none() {
+            0
+        } else {
+            have
+        };
         let fetched = match fetch_versions(
             store,
             &self.config.owner_anchor,
-            self.directory.as_ref(),
-            have,
+            if from == 0 {
+                None
+            } else {
+                self.directory.as_ref()
+            },
+            from,
             latest,
         ) {
             Ok(f) => f,
@@ -706,9 +791,29 @@ impl Reader {
             Err(e) => return Err(e),
         };
         for (d, _) in &fetched {
-            self.state
-                .directory_hashes
-                .push(b64url_encode(&d.pin.body_hash));
+            let i = d.pin.version as usize - 1;
+            match self.state.directory_hashes.get(i) {
+                Some(h) if h128(h)? != d.pin.body_hash => {
+                    return stop(
+                        report,
+                        Finding::DirectoryFork {
+                            detail: format!(
+                                "directory version {} differs from the one verified before",
+                                d.pin.version
+                            ),
+                        },
+                    );
+                }
+                Some(_) => {}
+                None => self
+                    .state
+                    .directory_hashes
+                    .push(b64url_encode(&d.pin.body_hash)),
+            }
+        }
+        let retired = self.state.retired.get_or_insert_default();
+        for (d, _) in &fetched {
+            note_retirements(retired, d);
         }
         if let Some(floor) = self.config.floor {
             if let Some(h) = self.state.directory_hashes.get(floor.version as usize - 1) {
@@ -823,10 +928,57 @@ impl Reader {
     }
 
     /// Applies what the directory's revocations mean for verified streams.
-    fn apply_revocations(&mut self, consumer: &mut dyn Consumer) -> Result<()> {
+    /// One that cuts below a seal this reader verified in full stops the
+    /// sync before anything is retracted, unless the owner accepted it.
+    fn apply_revocations(
+        &mut self,
+        consumer: &mut dyn Consumer,
+        report: &mut SyncReport,
+    ) -> Result<()> {
         let Some(dir) = self.directory.clone() else {
             return Ok(());
         };
+        let mut stops = Vec::new();
+        for d in &dir.devices {
+            let Some(rev) = d.revoked else { continue };
+            let Some(st) = self.state.devices.get(&hex(&d.id)) else {
+                continue;
+            };
+            if st.revocation_seen || self.follow_revocations || self.accepted.contains(&d.id) {
+                continue;
+            }
+            let cut = match rev {
+                Revocation::NoValidSeal => None,
+                Revocation::LastValidSeal {
+                    generation,
+                    epoch,
+                    seq,
+                    ..
+                } => Some([generation, epoch, seq]),
+            };
+            let newest_full = st
+                .checkpoints
+                .iter()
+                .filter(|c| c.sealed && c.full_check)
+                .max_by_key(|c| c.pos);
+            if let Some(seal) = newest_full.filter(|c| cut.is_none_or(|cut| c.pos > cut)) {
+                stops.push(Finding::RevocationBelowSeal {
+                    device: hex(&d.id),
+                    verified_seal: seal.pos,
+                    verified_seal_wall_ms: seal.wall_time_ms,
+                    cut,
+                });
+            }
+        }
+        if !stops.is_empty() {
+            let msg = stops
+                .iter()
+                .map(revocation_sentence)
+                .collect::<Vec<_>>()
+                .join("; ");
+            report.findings.extend(stops);
+            return Err(Error::Alarm(msg));
+        }
         for d in &dir.devices {
             let Some(rev) = d.revoked else { continue };
             let st = self.state.devices.entry(hex(&d.id)).or_default();
@@ -1207,7 +1359,7 @@ impl Reader {
             let have = self.directory.as_ref().map_or(0, |d| d.pin.version);
             if let Some(p) = pin.ok().filter(|p| p.version > have) {
                 self.refresh_directory(store, report)?;
-                self.apply_revocations(consumer)?;
+                self.apply_revocations(consumer, report)?;
                 let have = self.directory.as_ref().map_or(0, |d| d.pin.version);
                 if p.version > have {
                     let f = Finding::DirectoryRollback {
@@ -1451,6 +1603,7 @@ impl Reader {
         if let Served::Record(r) = &run[last] {
             let m = Record::parse(r)?.checkpoint_msg()?;
             st.clock.checkpoint_wall_ms = Some(m.wall_time_ms);
+            st.clock.checkpoint_generation = Some(outcome.head.pos.generation);
             st.clock.source_as_of_ms = m.raw.source_as_of_ms;
             st.clock.last_import = m.raw.last_import;
             st.clock.newest_is_seal = class == SealClass::Full;

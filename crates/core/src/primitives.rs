@@ -96,7 +96,7 @@ fn push_field(out: &mut Vec<u8>, f: &[u8]) {
 fn registered_len(name: &str) -> Option<usize> {
     Some(match name {
         "authority" | "owner-sign" | "reader" | "writer" | "next" | "epoch" | "salt-key"
-        | "redaction-note" => 64,
+        | "redaction-note" | "local-seal" => 64,
         "owner-ed25519" | "local" | "salt" => 32,
         "owner-slh" => 24,
         "rec" | "chunk" => 88,
