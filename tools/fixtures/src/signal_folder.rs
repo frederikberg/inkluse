@@ -23,7 +23,9 @@
 //! photo, and the second night's files. A profile can add one large video, mostly zeros, to the first
 //! night's last message, and [`SignalFolder::write_night_with`] changes
 //! every chat item of one night, as a field Signal rewrites every night
-//! would.
+//! would. A profile can also carry a voice note (an audio attachment with
+//! the voice-message flag) and a message edited on a later night, which
+//! from then on holds its original as a revision.
 
 use std::path::Path;
 
@@ -64,10 +66,26 @@ pub struct Profile {
     /// hold `count` messages received in the half hour before its backup,
     /// none of them with a file; numbered from [`BUSY_FIRST`].
     pub busy_night: Option<(u32, usize)>,
+    /// A voice note on the first night's second-to-last message, and the
+    /// first night's middle message edited from [`EDIT_NIGHT`] on.
+    pub voice_and_edit: bool,
 }
 
 /// The number of a busy night's first message.
 pub const BUSY_FIRST: usize = 1 << 24;
+
+/// The night from which the edited message of a [`Profile::voice_and_edit`]
+/// profile holds its edit.
+pub const EDIT_NIGHT: u32 = 3;
+
+/// The length of the voice note, in seconds.
+pub const VOICE_SECONDS: f32 = 7.5;
+
+/// The text of message `i` after its edit; its last word is no other
+/// message's, and the unique word of [`signal_text`] stays in it.
+pub fn edited_text(i: usize) -> String {
+    format!("{} corrected", signal_text(i))
+}
 
 /// What the first night knows of the attachment downloaded late.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +115,7 @@ impl Profile {
             night_ms: DAY_MS,
             video_bytes: 0,
             busy_night: None,
+            voice_and_edit: false,
         }
     }
 
@@ -127,6 +146,7 @@ impl Profile {
             epoch_ms,
             night_ms: 3_600_000,
             video_bytes: 64 << 20,
+            voice_and_edit: true,
             ..Profile::standard()
         }
     }
@@ -134,6 +154,16 @@ impl Profile {
     /// The message carrying the video, when the profile has one.
     pub fn video_message(&self) -> Option<usize> {
         (self.video_bytes > 0 && self.messages > 0).then(|| self.messages - 1)
+    }
+
+    /// The message carrying the voice note, when the profile has one.
+    pub fn voice_message(&self) -> Option<usize> {
+        (self.voice_and_edit && self.messages > 1).then(|| self.messages - 2)
+    }
+
+    /// The message edited from [`EDIT_NIGHT`] on, when the profile has one.
+    pub fn edited_message(&self) -> Option<usize> {
+        (self.voice_and_edit && self.messages > 0).then(|| self.messages / 2 + 1)
     }
 }
 
@@ -446,6 +476,15 @@ impl History<'_> {
                 local_key: derive(self.seed(), &format!("signal/video-key/{}", self.install())),
             });
         }
+        if self.profile.voice_message() == Some(i) {
+            let pattern: [u8; 64] = derive(self.seed(), "signal/voice");
+            return Some(AttachmentFile {
+                plaintext: (0..9000)
+                    .map(|n| pattern[n % 64].wrapping_add((n / 64) as u8))
+                    .collect(),
+                local_key: derive(self.seed(), &format!("signal/voice-key/{}", self.install())),
+            });
+        }
         if self.later_photo(i) {
             let pattern: [u8; 64] = derive(self.seed(), &format!("signal/later-photo/{i}"));
             return Some(AttachmentFile {
@@ -490,9 +529,12 @@ impl History<'_> {
 
     /// Three attachments in four are on the phone; the second is downloaded
     /// only by night 2. The video and the later nights' photos are on the
-    /// phone.
+    /// phone, and so is the voice note.
     fn downloaded(&self, i: usize) -> bool {
-        if self.profile.video_message() == Some(i) || self.later_photo(i) {
+        if self.profile.video_message() == Some(i)
+            || self.profile.voice_message() == Some(i)
+            || self.later_photo(i)
+        {
             return true;
         }
         let every = self.profile.media_every;
@@ -650,9 +692,21 @@ impl History<'_> {
                     )
                 };
                 let video = self.profile.video_message() == Some(i);
+                let voice = self.profile.voice_message() == Some(i);
+                let content_type = match (video, voice) {
+                    (true, _) => "video/mp4",
+                    (_, true) => "audio/aac",
+                    _ => "image/jpeg",
+                };
                 vec![signal::MessageAttachment {
+                    flag: if voice {
+                        signal::message_attachment::Flag::VoiceMessage as i32
+                    } else {
+                        signal::message_attachment::Flag::None as i32
+                    },
                     pointer: Some(signal::FilePointer {
-                        content_type: Some(if video { "video/mp4" } else { "image/jpeg" }.into()),
+                        content_type: Some(content_type.into()),
+                        audio_duration_seconds: voice.then_some(VOICE_SECONDS),
                         locator_info: Some(file_pointer::LocatorInfo {
                             key: derive::<64>(self.seed(), &format!("signal/transit-key/{i}"))
                                 .to_vec(),
@@ -690,7 +744,8 @@ impl History<'_> {
             date_sent: sent,
             directional_details: Some(directional),
             item: Some(chat_item::Item::StandardMessage(signal::StandardMessage {
-                text: Some(signal::Text {
+                // Signal's voice messages carry no text.
+                text: (self.profile.voice_message() != Some(i)).then(|| signal::Text {
                     body: signal_text(i),
                     ..Default::default()
                 }),
@@ -700,6 +755,22 @@ impl History<'_> {
             })),
             ..Default::default()
         };
+        if self.profile.edited_message() == Some(i) && self.night >= EDIT_NIGHT {
+            // Signal keeps the original as the item's only revision and
+            // dates the item itself by the edit.
+            let mut original = item.clone();
+            if let Some(chat_item::Item::StandardMessage(m)) = &mut original.item {
+                m.reactions.clear();
+            }
+            if let Some(chat_item::Item::StandardMessage(m)) = &mut item.item {
+                m.text = Some(signal::Text {
+                    body: edited_text(i),
+                    ..Default::default()
+                });
+            }
+            item.date_sent = sent + DAY_MS;
+            item.revisions = vec![original];
+        }
         (self.edit)(&mut item);
         frame(frame::Item::ChatItem(item))
     }
@@ -737,7 +808,7 @@ mod tests {
     use inkluse_model::signal::{self, chat_item, frame};
     use inkluse_signal_backup::{BackupKey, Folder, Limits, Opened, PathSource, Readiness};
 
-    use super::{Changes, Night, Profile, Shape, SignalFolder};
+    use super::{Changes, Night, Profile, Shape, SignalFolder, signal_text};
     use libsignal_account_keys::BackupKey as SignalBackupKey;
     use libsignal_core::Aci;
     use libsignal_message_backup::backup::Purpose;
@@ -1038,6 +1109,113 @@ mod tests {
             (newest.name(), newest.readiness()),
             (one.snapshot.as_str(), Readiness::Complete)
         );
+    }
+
+    /// Every chat item of a snapshot, as written.
+    fn chat_items(parent: &Path, f: &SignalFolder, night: &Night) -> Vec<signal::ChatItem> {
+        let folder = Folder::locate(PathSource::new(parent), LIMITS).unwrap();
+        let key = BackupKey::from_recovery_key(&f.recovery_key).unwrap();
+        let Opened::Ready(mut s) = folder.open(&night.snapshot, &key).unwrap() else {
+            panic!("not ready");
+        };
+        s.frames()
+            .unwrap()
+            .filter_map(
+                |b| match signal::Frame::decode(b.unwrap().as_slice()).unwrap().item {
+                    Some(frame::Item::ChatItem(i)) => Some(i),
+                    _ => None,
+                },
+            )
+            .collect()
+    }
+
+    fn body(item: &signal::ChatItem) -> &str {
+        match &item.item {
+            Some(chat_item::Item::StandardMessage(m)) => {
+                m.text.as_ref().map_or("", |t| t.body.as_str())
+            }
+            _ => "",
+        }
+    }
+
+    #[test]
+    fn a_voice_note_and_a_later_edit_are_written_as_signal_writes_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = Profile {
+            voice_and_edit: true,
+            ..Profile::standard()
+        };
+        let f = SignalFolder::new(dir.path(), profile.clone()).unwrap();
+        let (voice, edited) = (
+            profile.voice_message().unwrap(),
+            profile.edited_message().unwrap(),
+        );
+        let nights: Vec<Night> = (1..=3)
+            .map(|n| f.write_night(n, &CHANGES, Shape::Complete).unwrap())
+            .collect();
+        for n in &nights {
+            libsignal_validates(&f, n);
+        }
+
+        // The voice note: an audio file with the flag and its length, on the
+        // phone every night, and readable from the folder.
+        for night in &nights {
+            let sent = crate::T0_MS as u64 - 30 * super::DAY_MS + voice as u64 * 60_000;
+            let item = chat_items(dir.path(), &f, night)
+                .into_iter()
+                .find(|i| i.date_sent == sent)
+                .expect("the voice message");
+            assert_eq!(body(&item), "");
+            let Some(chat_item::Item::StandardMessage(m)) = item.item else {
+                panic!("not a standard message");
+            };
+            let a = &m.attachments[0];
+            assert_eq!(
+                a.flag,
+                signal::message_attachment::Flag::VoiceMessage as i32
+            );
+            let pointer = a.pointer.as_ref().unwrap();
+            assert_eq!(pointer.content_type.as_deref(), Some("audio/aac"));
+            assert_eq!(pointer.audio_duration_seconds, Some(super::VOICE_SECONDS));
+            assert!(a.was_downloaded);
+            let r = night
+                .attachments
+                .iter()
+                .find(|r| r.message == voice)
+                .unwrap();
+            let mut content = Vec::new();
+            Folder::locate(PathSource::new(dir.path()), LIMITS)
+                .unwrap()
+                .attachment(&r.plaintext_hash, &r.local_key.unwrap(), r.size)
+                .unwrap()
+                .read_to_end(&mut content)
+                .unwrap();
+            assert_eq!(content.len() as u64, r.size);
+        }
+
+        // The edit: nights 1 and 2 hold the original alone; night 3 holds the
+        // edit with the original as its revision, the same message by its
+        // first revision's sent time.
+        let original_sent = crate::T0_MS as u64 - 30 * super::DAY_MS + edited as u64 * 60_000;
+        for night in &nights[..2] {
+            let items = chat_items(dir.path(), &f, night);
+            let item = items
+                .iter()
+                .find(|i| body(i) == signal_text(edited))
+                .expect("the original");
+            assert!(item.revisions.is_empty() && item.date_sent == original_sent);
+            assert!(items.iter().all(|i| body(i) != super::edited_text(edited)));
+        }
+        let items = chat_items(dir.path(), &f, &nights[2]);
+        assert!(items.iter().all(|i| body(i) != signal_text(edited)));
+        let item = items
+            .iter()
+            .find(|i| body(i) == super::edited_text(edited))
+            .expect("the edited message");
+        assert!(item.date_sent > original_sent);
+        assert_eq!(item.revisions.len(), 1);
+        assert_eq!(body(&item.revisions[0]), signal_text(edited));
+        assert_eq!(item.revisions[0].date_sent, original_sent);
     }
 
     /// Every file under `dir` by relative path.
