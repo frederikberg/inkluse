@@ -88,7 +88,10 @@
     },
     "cancelled": {
       "from": "reason",
-      "sentence": "The import stopped before it was done. It continues tonight, or now with Continue import.",
+      "sentence": {
+        "ios": "The import stopped before it was done. A first import needs Inkluse open: put the phone on the charger, open Inkluse and tap Continue import; it goes on while the screen is on. Later imports run at night.",
+        "android": "The import stopped before it was done. It continues tonight, or now with Continue import."
+      },
       "buttons": ["continue_import"],
       "on_open": true,
       "notify": "none",
