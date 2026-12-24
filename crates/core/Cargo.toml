@@ -1,0 +1,33 @@
+[package]
+name = "inkluse-core"
+description = "The Inkluse format: key derivation, record and chunk sealing, padding, chains, checkpoints, statements"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "AGPL-3.0-only OR Apache-2.0"
+repository.workspace = true
+publish = false
+
+[dependencies]
+aes-gcm.workspace = true
+chacha20poly1305.workspace = true
+curve25519-dalek.workspace = true
+ed25519-dalek.workspace = true
+fips205.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+prost.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+hkdf.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+prost-build.workspace = true
+protox.workspace = true
+
+[lints]
+workspace = true

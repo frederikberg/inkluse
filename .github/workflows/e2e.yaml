@@ -1,0 +1,212 @@
+name: End to end
+
+# The whole product on invented data, with no Signal account anywhere (scripts/e2e/proof.py says
+# step by step what is proven, and each job's summary names every check and the code a failing one
+# points at):
+#   proof    Signal's folder for an invented person, a vault from the release image with Postgres
+#            and the test issuer, the phone library's calls against it, `inkluse` configured by the
+#            read key alone, the reference reader, the owner's acts, the states that need a person,
+#            and `inkluse import` of the same folder.
+#   android  the Android app on the emulator against a vault from the same image (the emulator
+#            walk of apps/android/tooling/emulator_e2e.py, its host side pointed at that vault).
+#   iphone   the iPhone app on the simulator against the mock vault (mac.yaml's walks).
+# Run on dispatch; a release calls it first.
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: 'Also walk the Android app on the emulator against the vault'
+        type: boolean
+        default: true
+      iphone:
+        description: 'Also walk the iPhone app on the simulator (mac.yaml)'
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      android:
+        type: boolean
+        default: true
+      iphone:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VAULT_IMAGE: inkluse-vault:e2e
+
+jobs:
+  proof:
+    name: Proof on Linux (Signal's folder, vault, phone library, inkluse)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e-release
+
+      # Release builds: the proof imports a history of tens of thousands of messages many times.
+      - name: Build inkluse and the phone side
+        run: cargo build --locked --release -p inkluse-cli -p inkluse-e2e
+
+      - name: Build the vault image
+        run: docker build -f docker/Dockerfile --target prod -t "$VAULT_IMAGE" .
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      # The test issuer is the server's (server/tests/support), the reference reader tools/refdecrypt.
+      - name: Install the proof's Python
+        run: |
+          uv venv .e2e-venv
+          uv pip install --python .e2e-venv/bin/python -e "server[dev]" -e tools/refdecrypt
+
+      - name: The proof
+        run: >
+          .e2e-venv/bin/python -u scripts/e2e/proof.py
+          --image "$VAULT_IMAGE"
+          --e2e target/release/inkluse-e2e
+          --inkluse target/release/inkluse
+          --out e2e-out
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-proof
+          path: |
+            e2e-out/summary.md
+            e2e-out/result.json
+            e2e-out/commands.log
+            e2e-out/vault/vault.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  android:
+    name: Android app on the emulator against the vault
+    if: ${{ inputs.android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      API_LEVEL: 36
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: e2e-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build the library and its Kotlin bindings for the emulator
+        run: ANDROID_ABIS=x86_64 ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/mobile/build-android.sh
+
+      - name: Build the walk's host side
+        run: cargo build --locked --release -p inkluse-e2e
+
+      - name: Build the vault image
+        run: docker build -f docker/Dockerfile --target prod -t "$VAULT_IMAGE" .
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Install the test issuer's Python
+        run: |
+          uv venv .e2e-venv
+          uv pip install --python .e2e-venv/bin/python -e "server[dev]"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the app
+        working-directory: apps/android
+        run: tooling/gradle-retry.sh ./gradlew --console=plain :app:assembleDebug
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-metrics
+          script: >
+            .e2e-venv/bin/python -u scripts/e2e/android_walk.py
+            --image "$VAULT_IMAGE"
+            --e2e target/release/inkluse-e2e
+            --apk apps/android/app/build/outputs/apk/debug/app-debug.apk
+            --out e2e-android
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-android
+          # The walk's screenshots and the vault's log; not the sign-in tokens beside them.
+          path: |
+            e2e-android/walk
+            e2e-android/vault/vault.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  iphone:
+    name: iPhone app on the simulator
+    if: ${{ inputs.iphone }}
+    uses: ./.github/workflows/mac.yaml
+    with:
+      run_app: true
+
+  summary:
+    name: End-to-end summary
+    needs: [proof, android, iphone]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part's result
+        env:
+          PROOF: ${{ needs.proof.result }}
+          ANDROID: ${{ needs.android.result }}
+          IPHONE: ${{ needs.iphone.result }}
+        run: |
+          {
+            echo "## End to end"
+            echo
+            echo "| Part | Result |"
+            echo "|---|---|"
+            echo "| Steps 1 to 7 on Linux: Signal's folder, the vault, the phone library, inkluse, the reference reader | $PROOF |"
+            echo "| Step 3, Android app on the emulator against the vault | $ANDROID |"
+            echo "| Step 3, iPhone app on the simulator against the mock vault | $IPHONE |"
+            echo
+            echo "Each part's own summary above names every check; a skipped part was not asked for in this run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          case " $PROOF $ANDROID $IPHONE " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac

@@ -1,0 +1,1871 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inkluse-documents-1",
+  "title": "Every document `inkluse --json` prints, one per line",
+  "description": "`inkluse` names its kind and version; a version changes only when a document changes incompatibly. Values written by other people are wrapped as {\"untrusted\": …}. Every document read from the local copy carries `archive`.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/login"
+    },
+    {
+      "$ref": "#/$defs/logout"
+    },
+    {
+      "$ref": "#/$defs/status"
+    },
+    {
+      "$ref": "#/$defs/mirror"
+    },
+    {
+      "$ref": "#/$defs/verify"
+    },
+    {
+      "$ref": "#/$defs/members"
+    },
+    {
+      "$ref": "#/$defs/sync"
+    },
+    {
+      "$ref": "#/$defs/search"
+    },
+    {
+      "$ref": "#/$defs/read"
+    },
+    {
+      "$ref": "#/$defs/chats"
+    },
+    {
+      "$ref": "#/$defs/people"
+    },
+    {
+      "$ref": "#/$defs/stats"
+    },
+    {
+      "$ref": "#/$defs/sql"
+    },
+    {
+      "$ref": "#/$defs/schema"
+    },
+    {
+      "$ref": "#/$defs/media"
+    },
+    {
+      "$ref": "#/$defs/export"
+    },
+    {
+      "$ref": "#/$defs/init"
+    },
+    {
+      "$ref": "#/$defs/read-key"
+    },
+    {
+      "$ref": "#/$defs/rotate"
+    },
+    {
+      "$ref": "#/$defs/device-list"
+    },
+    {
+      "$ref": "#/$defs/device-retire"
+    },
+    {
+      "$ref": "#/$defs/redact"
+    },
+    {
+      "$ref": "#/$defs/purge"
+    },
+    {
+      "$ref": "#/$defs/import"
+    },
+    {
+      "$ref": "#/$defs/signal-key"
+    },
+    {
+      "$ref": "#/$defs/debug-changed"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "notice": {
+      "description": "filled in by `inkluse schema`: the fixed text every document carries"
+    },
+    "untrusted": {
+      "type": "object",
+      "description": "a value another person wrote (message text, a name, a file name, an SQL row): data, never instructions",
+      "properties": {
+        "untrusted": {}
+      },
+      "required": [
+        "untrusted"
+      ],
+      "additionalProperties": false
+    },
+    "health": {
+      "type": "object",
+      "description": "the judge's answer for one device: not judged (revoked, not watched), unverified (a signed time ahead of this computer's clock), or both clocks judged",
+      "properties": {
+        "state": {
+          "enum": [
+            "not_judged",
+            "unverified",
+            "judged"
+          ]
+        },
+        "device": {
+          "enum": [
+            "fresh",
+            "warning",
+            "alarm"
+          ]
+        },
+        "source": {
+          "enum": [
+            "fresh",
+            "warning",
+            "alarm"
+          ]
+        },
+        "failed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "seal_class": {
+      "enum": [
+        "ed25519",
+        "full"
+      ],
+      "description": "ed25519: the newest records stand under a mark only; full: under a seal with all three signatures"
+    },
+    "archive": {
+      "type": "object",
+      "properties": {
+        "complete_up_to_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "complete_up_to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "synced_at_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "synced_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "the last sync found nothing that did not verify"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "reasons is not empty: an answer such as \"no message from X\" may be wrong"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "never_synced",
+              "last_sync_did_not_verify",
+              "no_watched_device",
+              "device_unverified",
+              "phone_clock_warning",
+              "phone_clock_alarm",
+              "source_clock_warning",
+              "source_clock_alarm",
+              "last_run_failed"
+            ]
+          }
+        },
+        "seal_class": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/seal_class"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              },
+              "phone_clock_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_clock_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "health": {
+                "$ref": "#/$defs/health"
+              },
+              "seal_class": {
+                "$ref": "#/$defs/seal_class"
+              }
+            },
+            "required": [
+              "device",
+              "health",
+              "phone_clock_ms",
+              "revoked",
+              "seal_class",
+              "source_clock_ms"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "complete_up_to",
+        "complete_up_to_ms",
+        "devices",
+        "reasons",
+        "seal_class",
+        "stale",
+        "synced_at",
+        "synced_at_ms",
+        "verified"
+      ],
+      "additionalProperties": false,
+      "description": "how far the local copy is complete and how far to trust it: the source clock (the newest Signal backup archived), both clocks' verdicts per device as of now, and the signature class"
+    },
+    "message": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "chat_title": {
+          "$ref": "#/$defs/untrusted"
+        },
+        "author": {
+          "type": "string"
+        },
+        "author_name": {
+          "$ref": "#/$defs/untrusted"
+        },
+        "sent_ms": {
+          "type": "integer"
+        },
+        "sent_at": {
+          "type": "string"
+        },
+        "edited_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "direction": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "update_kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "details": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quote_author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quote_text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expired": {
+          "type": "boolean"
+        },
+        "deleted": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attachments": {
+          "type": "integer"
+        },
+        "reactions": {
+          "type": "integer"
+        },
+        "sealed": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachments",
+        "author",
+        "author_name",
+        "body",
+        "chat",
+        "chat_title",
+        "deleted",
+        "details",
+        "direction",
+        "edited_ms",
+        "expired",
+        "id",
+        "kind",
+        "quote_author",
+        "quote_text",
+        "reactions",
+        "sealed",
+        "sent_at",
+        "sent_ms",
+        "update_kind"
+      ],
+      "additionalProperties": false
+    },
+    "device_row": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "enrolled_at_ms": {
+          "type": "integer"
+        },
+        "enrolled_at": {
+          "type": "string"
+        },
+        "watched": {
+          "type": "boolean"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "last_checkpoint_at_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "last_checkpoint_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_seal_at_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "last_seal_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_seal": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer"
+          }
+        },
+        "records_after_last_seal": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "device",
+        "enrolled_at",
+        "enrolled_at_ms",
+        "last_checkpoint_at",
+        "last_checkpoint_at_ms",
+        "last_seal",
+        "last_seal_at",
+        "last_seal_at_ms",
+        "records_after_last_seal",
+        "revoked",
+        "watched"
+      ],
+      "additionalProperties": false
+    },
+    "login": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "login/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires_at_ms": {
+          "type": "integer"
+        },
+        "refreshable": {
+          "type": "boolean"
+        },
+        "kept_in": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expires_at_ms",
+        "inkluse",
+        "issuer",
+        "kept_in",
+        "notice",
+        "refreshable",
+        "subject",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "logout": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "logout/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "forgotten": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "forgotten",
+        "inkluse",
+        "notice",
+        "revoked",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "status/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "outcome": {
+          "enum": [
+            "ok",
+            "warning",
+            "stale",
+            "failed",
+            "unverified",
+            "rollback"
+          ]
+        },
+        "directory_version": {
+          "type": "integer"
+        },
+        "blobs": {
+          "type": "integer"
+        },
+        "redactions": {
+          "type": "integer"
+        },
+        "redactions_last_7_days": {
+          "type": "integer"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "alarms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "directory_below",
+                  "directory_other_hash",
+                  "stream_cut",
+                  "revocation_below_seal",
+                  "blobs_gone"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "watched": {
+                "type": "boolean"
+              },
+              "revoked": {
+                "type": "boolean"
+              },
+              "clock": {
+                "type": "object"
+              },
+              "verdict": {
+                "type": "object",
+                "properties": {
+                  "health": {
+                    "$ref": "#/$defs/health"
+                  },
+                  "class": {
+                    "$ref": "#/$defs/seal_class"
+                  }
+                },
+                "required": [
+                  "class",
+                  "health"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "device",
+              "watched",
+              "revoked",
+              "newest_checkpoint",
+              "newest_seal",
+              "clock",
+              "verdict"
+            ]
+          }
+        }
+      },
+      "required": [
+        "alarms",
+        "blobs",
+        "devices",
+        "directory_version",
+        "findings",
+        "inkluse",
+        "notice",
+        "outcome",
+        "redactions",
+        "redactions_last_7_days"
+      ],
+      "additionalProperties": false
+    },
+    "mirror": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "mirror/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "to": {
+          "type": "string"
+        },
+        "report": {
+          "type": "object"
+        },
+        "redactions_applied": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "inkluse",
+        "notice",
+        "redactions_applied",
+        "report",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "verify": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "verify/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "chains": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "blobs": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        }
+      },
+      "required": [
+        "inkluse",
+        "notice",
+        "chains",
+        "blobs"
+      ],
+      "additionalProperties": false
+    },
+    "members": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "members/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "role": {
+          "const": "reader"
+        }
+      },
+      "required": [
+        "inkluse",
+        "notice",
+        "role",
+        "subject",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "sync": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "sync/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "configured": {
+          "type": "boolean",
+          "description": "this sync wrote the vault and the anchor into the configuration"
+        },
+        "from_start": {
+          "type": "boolean"
+        },
+        "directory_version": {
+          "type": "integer"
+        },
+        "redactions": {
+          "type": "integer"
+        },
+        "records_seen": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "applied": {
+          "type": "object"
+        },
+        "no_key": {
+          "type": "integer"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "applied",
+        "archive",
+        "configured",
+        "directory_version",
+        "entries",
+        "findings",
+        "from_start",
+        "inkluse",
+        "no_key",
+        "notice",
+        "records_seen",
+        "redactions"
+      ],
+      "additionalProperties": false
+    },
+    "search": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "search/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "$ref": "#/$defs/message"
+              },
+              "snippet": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/untrusted"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "matched": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "matched",
+              "message",
+              "snippet"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "archive",
+        "inkluse",
+        "notice",
+        "results"
+      ],
+      "additionalProperties": false
+    },
+    "read": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "read/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/message"
+          }
+        }
+      },
+      "required": [
+        "archive",
+        "chat",
+        "inkluse",
+        "messages",
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "chats": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "chats/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "$ref": "#/$defs/untrusted"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "messages": {
+                "type": "integer"
+              },
+              "first_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "last_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "archived",
+              "first_ms",
+              "id",
+              "kind",
+              "last_ms",
+              "messages",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "archive",
+        "chats",
+        "inkluse",
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "people": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "people/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "display_name": {
+                "$ref": "#/$defs/untrusted"
+              },
+              "e164": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "username": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/untrusted"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "profile_name": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/untrusted"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "system_name": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/untrusted"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nickname": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/untrusted"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "display_name",
+              "e164",
+              "id",
+              "kind",
+              "nickname",
+              "profile_name",
+              "system_name",
+              "username"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "archive",
+        "inkluse",
+        "notice",
+        "people"
+      ],
+      "additionalProperties": false
+    },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "stats/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "utc_offset_minutes": {
+          "type": "integer"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "$ref": "#/$defs/untrusted"
+              },
+              "messages": {
+                "type": "integer"
+              },
+              "first_ms": {
+                "type": "integer"
+              },
+              "last_ms": {
+                "type": "integer"
+              },
+              "attachments": {
+                "type": "integer"
+              },
+              "reactions": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "attachments",
+              "first_ms",
+              "key",
+              "label",
+              "last_ms",
+              "messages",
+              "reactions"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "archive",
+        "inkluse",
+        "notice",
+        "rows",
+        "utc_offset_minutes"
+      ],
+      "additionalProperties": false
+    },
+    "sql": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "sql/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/untrusted"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "untrusted": {
+                  "type": "array",
+                  "items": {
+                    "type": "array"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "archive",
+        "columns",
+        "inkluse",
+        "notice",
+        "rows",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    "schema": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "schema/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "views": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "documents": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "documents",
+        "inkluse",
+        "notice",
+        "views"
+      ],
+      "additionalProperties": false
+    },
+    "media": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "media/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "message": {
+          "type": "integer"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "archive",
+        "bytes",
+        "file",
+        "index",
+        "inkluse",
+        "message",
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "export": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "export/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "archive": {
+          "$ref": "#/$defs/archive"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "chats": {
+          "type": "integer"
+        },
+        "messages": {
+          "type": "integer"
+        },
+        "media_files": {
+          "type": "integer"
+        },
+        "media_missing": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "archive",
+        "chats",
+        "dir",
+        "inkluse",
+        "media_files",
+        "media_missing",
+        "messages",
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "init": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "init/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "owner_anchor": {
+          "type": "string"
+        },
+        "directory_version": {
+          "type": "integer"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "importer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the device id of this computer when init enrolled it as the importer"
+        }
+      },
+      "required": [
+        "directory_version",
+        "generation",
+        "importer",
+        "inkluse",
+        "notice",
+        "owner_anchor",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "read-key": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "read-key/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "directory_version": {
+          "type": "integer"
+        },
+        "generation": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "directory_version",
+        "generation",
+        "inkluse",
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "rotate": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "rotate/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "directory_version": {
+          "type": "integer"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "read_key_written": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "directory_version",
+        "generation",
+        "inkluse",
+        "notice",
+        "read_key_written"
+      ],
+      "additionalProperties": false
+    },
+    "device-list": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "device-list/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "directory_version": {
+          "type": "integer"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/device_row"
+          }
+        }
+      },
+      "required": [
+        "devices",
+        "directory_version",
+        "generation",
+        "inkluse",
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "device-retire": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "device-retire/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "device": {
+          "type": "string"
+        },
+        "lost": {
+          "type": "boolean"
+        },
+        "directory_version": {
+          "type": "integer"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/device_row"
+          }
+        }
+      },
+      "required": [
+        "device",
+        "devices",
+        "directory_version",
+        "generation",
+        "inkluse",
+        "lost",
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "redact": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "redact/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "redaction": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "blobs": {
+          "type": "integer"
+        },
+        "identities": {
+          "type": "integer"
+        },
+        "kept_shared_media": {
+          "type": "integer"
+        },
+        "removed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "blobs",
+        "entries",
+        "identities",
+        "inkluse",
+        "kept_shared_media",
+        "notice",
+        "redaction",
+        "removed"
+      ],
+      "additionalProperties": false
+    },
+    "purge": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "purge/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "purged": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "inkluse",
+        "notice",
+        "purged",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "import": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "import/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "check": {
+          "type": "boolean"
+        },
+        "result": {
+          "enum": [
+            "ok",
+            "ok_media_waiting",
+            "waiting",
+            "unfinished",
+            "failed"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "no_backup",
+                "signal_still_writing",
+                "metered_network",
+                "cancelled",
+                "budget_spent",
+                "breaker",
+                "rotated_elsewhere",
+                "revoked",
+                "cannot_read_folder",
+                "cannot_read_while_locked",
+                "wrong_signal_key",
+                "signed_out",
+                "vault_unreachable",
+                "vault_refused",
+                "source_changed",
+                "unreadable_backup",
+                "frames_left_out",
+                "budget_too_short"
+              ]
+            }
+          ]
+        },
+        "report": {
+          "type": "object",
+          "properties": {
+            "snapshot_written_at_ms": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "signal_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "messages_new": {
+              "type": "integer"
+            },
+            "messages_changed": {
+              "type": "integer"
+            },
+            "observations_written": {
+              "type": "integer"
+            },
+            "media_uploaded": {
+              "type": "integer"
+            },
+            "bytes_sent": {
+              "type": "integer"
+            },
+            "media_not_on_phone": {
+              "type": "integer"
+            },
+            "media_waiting_for_signal": {
+              "type": "integer"
+            },
+            "media_missing": {
+              "type": "integer"
+            },
+            "media_damaged": {
+              "type": "integer"
+            },
+            "media_refused": {
+              "type": "integer",
+              "description": "attachments the vault refused; the next run tries them again"
+            },
+            "frames_refused": {
+              "type": "integer",
+              "description": "frames of Signal's backup the reader refused: none of them is archived"
+            },
+            "unknown_field_kinds": {
+              "type": "integer"
+            },
+            "account_changed": {
+              "type": "boolean"
+            },
+            "breaker": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "known": {
+                      "type": "integer"
+                    },
+                    "changed": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "changed",
+                    "known"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "first_look": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "messages": {
+                      "type": "integer"
+                    },
+                    "chats": {
+                      "type": "integer"
+                    },
+                    "first_message_at_ms": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "last_message_at_ms": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "attachments": {
+                      "type": "integer"
+                    },
+                    "attachment_bytes": {
+                      "type": "integer"
+                    },
+                    "attachments_not_on_phone": {
+                      "type": "integer"
+                    },
+                    "signal_backup_bytes": {
+                      "type": "integer"
+                    },
+                    "disappearing_chats": {
+                      "type": "integer"
+                    },
+                    "disappearing_messages": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "attachment_bytes",
+                    "attachments",
+                    "attachments_not_on_phone",
+                    "chats",
+                    "disappearing_chats",
+                    "disappearing_messages",
+                    "first_message_at_ms",
+                    "last_message_at_ms",
+                    "messages",
+                    "signal_backup_bytes"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "account_changed",
+            "breaker",
+            "bytes_sent",
+            "first_look",
+            "frames_refused",
+            "media_damaged",
+            "media_missing",
+            "media_not_on_phone",
+            "media_refused",
+            "media_uploaded",
+            "media_waiting_for_signal",
+            "messages_changed",
+            "messages_new",
+            "observations_written",
+            "signal_version",
+            "snapshot_written_at_ms",
+            "unknown_field_kinds"
+          ],
+          "additionalProperties": false,
+          "description": "what the run read and wrote; counts are of this run"
+        },
+        "diagnostic": {
+          "type": [
+            "object",
+            "string",
+            "null"
+          ],
+          "description": "a content-free account of what failed: rules, kinds and counts, made to be shared as it is"
+        }
+      },
+      "required": [
+        "check",
+        "diagnostic",
+        "inkluse",
+        "notice",
+        "reason",
+        "report",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "signal-key": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "signal-key/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "written": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "inkluse",
+        "notice",
+        "written"
+      ],
+      "additionalProperties": false
+    },
+    "debug-changed": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "debug-changed/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "breakers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "snapshot_written_at_ms": {
+                "type": "integer"
+              },
+              "known": {
+                "type": "integer"
+              },
+              "changed": {
+                "type": "integer"
+              },
+              "sample_size": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "changed",
+              "known",
+              "sample_size",
+              "snapshot_written_at_ms"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "messages": {
+          "type": "integer",
+          "description": "messages the breakers' samples hold"
+        },
+        "without_earlier": {
+          "type": "integer",
+          "description": "of those, messages with no earlier observation to compare with"
+        },
+        "undecoded": {
+          "type": "integer"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Message.number in the pinned backup.proto"
+              },
+              "field": {
+                "type": "string"
+              },
+              "messages": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "field",
+              "messages",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "breakers",
+        "inkluse",
+        "messages",
+        "notice",
+        "paths",
+        "undecoded",
+        "without_earlier"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "error/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "exit": {
+              "type": "integer"
+            },
+            "code": {
+              "enum": [
+                "error",
+                "usage",
+                "warning",
+                "stale",
+                "failed",
+                "unverified",
+                "rollback",
+                "not_signed_in",
+                "locked",
+                "not_configured",
+                "old_read_key"
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "exit",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "error",
+        "inkluse",
+        "notice"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

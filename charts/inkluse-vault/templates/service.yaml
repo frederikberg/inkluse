@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "inkluse-vault.fullname" . }}
+  labels:
+    {{- include "inkluse-vault.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      name: http
+  selector:
+    {{- include "inkluse-vault.selectorLabels" . | nindent 4 }}

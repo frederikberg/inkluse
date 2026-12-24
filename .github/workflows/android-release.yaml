@@ -1,0 +1,126 @@
+name: Android release
+
+# The Android part of a release, called by the release workflow with the tag it releases (and
+# runnable by hand on a tag to try it). It builds the import library for both ABIs and the signed
+# APK, checks its signature, version, native libraries and that no debug code is in it, and hands
+# it on as the artifact `android-apk`; the release workflow attaches it to the GitHub Release and
+# delivers it to the testers. A dry run builds the calling ref instead of the tag and warns where
+# the tag and the app's version differ:
+#
+#   secret ANDROID_RELEASE_KEYSTORE_B64      the release keystore (PKCS12, alias `release`), base64
+#   secret ANDROID_RELEASE_KEYSTORE_PASSWORD its password
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag, vX.Y.Z
+        required: true
+        type: string
+      dry_run:
+        description: Build the calling ref
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_RELEASE_KEYSTORE_B64:
+        required: true
+      ANDROID_RELEASE_KEYSTORE_PASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag, vX.Y.Z
+        required: true
+        type: string
+      dry_run:
+        description: Build this ref
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/android
+    env:
+      TAG: ${{ inputs.tag }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ !inputs.dry_run && inputs.tag || '' }}
+
+      - name: The tag matches the app's version
+        run: |
+          version="$(sed -n 's/^appVersionName=//p' gradle.properties)"
+          if [ "${TAG#v}" != "$version" ]; then
+            if [ "$DRY_RUN" = true ]; then
+              echo "::warning::tag $TAG does not match appVersionName $version"
+            else
+              echo "::error::tag $TAG does not match appVersionName $version"
+              exit 1
+            fi
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build the import library for phones and the emulator
+        working-directory: .
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/mobile/build-android.sh
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      # No Gradle cache and no configuration cache: the signing password is a build input, and
+      # neither may keep a copy of it.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+
+      - name: Decode the release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+        run: |
+          : "${KEYSTORE_B64:?ANDROID_RELEASE_KEYSTORE_B64 is not set}"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Build the signed APK
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: tooling/gradle-retry.sh ./gradlew --console=plain --no-configuration-cache :app:assembleRelease
+
+      - name: Check the APK
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$apk"
+          # Written to a file first: `head` closing the pipe early would fail the step under pipefail.
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          sed -n 1p "$RUNNER_TEMP/badging.txt"
+          if [ "$DRY_RUN" != true ]; then grep -q "versionName='${TAG#v}'" "$RUNNER_TEMP/badging.txt"; fi
+          tooling/check-apk.sh "$apk" release
+          mv "$apk" "$RUNNER_TEMP/inkluse-android-$TAG.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: ${{ runner.temp }}/inkluse-android-${{ inputs.tag }}.apk
+          if-no-files-found: error
+
+      - name: Remove the keystore
+        if: always()
+        run: find "$RUNNER_TEMP" -maxdepth 1 -name release.keystore -delete

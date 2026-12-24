@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="809" height="513" viewBox="0 0 809 513" role="img">
+<rect width="809" height="513" rx="8" fill="#0d1117"/>
+<rect width="809" height="30" rx="8" fill="#21262d"/><rect y="22" width="809" height="8" fill="#21262d"/><circle cx="18" cy="15.0" r="6" fill="#ff5f57"/><circle cx="38" cy="15.0" r="6" fill="#febc2e"/><circle cx="58" cy="15.0" r="6" fill="#28c840"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#c9d1d9">
+<text x="18" y="64.2" xml:space="preserve"><tspan fill="#7ee787">$ </tspan><tspan fill="#ffffff">inkluse chats</tspan></text>
+<text x="18" y="84.5" xml:space="preserve">archive: complete up to 2026-12-24T00:41:36Z · synced 2026-12-24T01:42:16Z</text>
+<text x="18" y="104.8" xml:space="preserve">title      messages  kind     id</text>
+<text x="18" y="125.1" xml:space="preserve">Contact 2  40        contact  aci:5a337111-c7e1-5c70-24f7-77086918b18c</text>
+<text x="18" y="145.4" xml:space="preserve">Contact 1  40        contact  aci:ccf92039-7b2c-9938-cd6b-c54c13c70643</text>
+<text x="18" y="165.7" xml:space="preserve">Contact 0  40        contact  aci:c983c76d-cf90-94b5-5a78-49ecade4b5b1</text>
+<text x="18" y="186.0" xml:space="preserve"></text>
+<text x="18" y="206.3" xml:space="preserve"><tspan fill="#7ee787">$ </tspan><tspan fill="#ffffff">inkluse search message --limit 5</tspan></text>
+<text x="18" y="226.6" xml:space="preserve">archive: complete up to 2026-12-24T00:41:36Z · synced 2026-12-24T01:42:16Z</text>
+<text x="18" y="246.9" xml:space="preserve">id   sent_at                   chat       author     text</text>
+<text x="18" y="267.2" xml:space="preserve">40   2026-11-23T02:40:36.485Z  Contact 2  Contact 2  synthetic signal [message] 119 s0000119</text>
+<text x="18" y="287.5" xml:space="preserve">120  2026-11-23T02:39:36.485Z  Contact 1  Contact 1  synthetic signal [message] 118 s0000118</text>
+<text x="18" y="307.8" xml:space="preserve">80   2026-11-23T02:38:36.485Z  Contact 0  you        synthetic signal [message] 117 s0000117</text>
+<text x="18" y="328.1" xml:space="preserve">39   2026-11-23T02:37:36.485Z  Contact 2  Contact 2  synthetic signal [message] 116 s0000116</text>
+<text x="18" y="348.4" xml:space="preserve">119  2026-11-23T02:36:36.485Z  Contact 1  Contact 1  synthetic signal [message] 115 s0000115</text>
+<text x="18" y="368.7" xml:space="preserve"></text>
+<text x="18" y="389.0" xml:space="preserve"><tspan fill="#7ee787">$ </tspan><tspan fill="#ffffff">inkluse stats --by chat</tspan></text>
+<text x="18" y="409.3" xml:space="preserve">archive: complete up to 2026-12-24T00:41:36Z · synced 2026-12-24T01:42:16Z</text>
+<text x="18" y="429.6" xml:space="preserve">label      messages  attachments  reactions  key</text>
+<text x="18" y="449.9" xml:space="preserve">Contact 2  40        2            0          aci:5a337111-c7e1-5c70-24f7-77086918b18c</text>
+<text x="18" y="470.2" xml:space="preserve">Contact 0  40        2            0          aci:c983c76d-cf90-94b5-5a78-49ecade4b5b1</text>
+<text x="18" y="490.5" xml:space="preserve">Contact 1  40        2            0          aci:ccf92039-7b2c-9938-cd6b-c54c13c70643</text>
+</g>
+</svg>

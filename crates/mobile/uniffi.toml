@@ -1,0 +1,11 @@
+[bindings.kotlin]
+package_name = "com.frederikberg.inkluse.mobile"
+cdylib_name = "inkluse_mobile"
+# Keeps an object alive while its handle crosses to Rust with a volatile write instead of
+# Reference.reachabilityFence, which Android has only from API 28; the app runs from API 26.
+java_8_compatible = true
+
+[bindings.swift]
+module_name = "InkluseMobile"
+ffi_module_name = "InkluseMobileFFI"
+ffi_module_filename = "InkluseMobileFFI"

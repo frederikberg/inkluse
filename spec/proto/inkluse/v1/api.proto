@@ -1,0 +1,28 @@
+// Binary bodies of the vault API (spec/api/openapi.yaml), content type
+// application/x-protobuf. Records travel as their exact bytes.
+syntax = "proto3";
+
+package inkluse.v1;
+
+// POST /api/v1/tenants/{tenant}/streams/{device}/batches
+message RecordBatch {
+  repeated bytes records = 1;          // contiguous, one (gen, epoch), ending in a mark or seal
+}
+
+// GET /api/v1/tenants/{tenant}/records
+message RecordPage {
+  repeated StoredRecord records = 1;   // in ingest order; only records under a checkpoint
+  string next_cursor = 2;              // pass as `after` to continue; unchanged when nothing is new
+}
+
+message StoredRecord {
+  oneof content {
+    bytes record = 1;                  // the record as uploaded
+    Tombstone tombstone = 2;           // a redacted record (format.md §4.3, §8)
+  }
+}
+
+message Tombstone {
+  bytes header = 1;                    // the record's 84-byte header
+  bytes body_hash = 2;                 // H2(record[84:]), 128 bytes
+}

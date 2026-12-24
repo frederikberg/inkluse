@@ -1,0 +1,20 @@
+{
+  "first_run_ms": 1798082221831,
+  "phone_clock_ms": 1798082239967,
+  "source_clock_ms": 1796169600000,
+  "last_result": "ok",
+  "last_reason": null,
+  "waiting": {
+    "messages": 0,
+    "media_bytes": 0,
+    "media_bytes_for_signal": 0
+  },
+  "breaker": null,
+  "media_done": "6b1ef9fa90f8526dfbeb2218fe39704ccbadd752096d0950fcd54e5cd373f7b2",
+  "account": "1f79f976bfe038bab446bfcef7e8da26",
+  "last_import": 1,
+  "frames_left_out": 0,
+  "stalled_runs": 0,
+  "diagnostic": null,
+  "needs_you": null
+}

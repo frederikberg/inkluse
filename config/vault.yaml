@@ -1,0 +1,129 @@
+# Inkluse vault configuration
+#
+# Every value the vault reads at startup, with its default. Nothing else in the
+# code holds a default: a value missing here stops the vault at startup.
+#
+# Override: a sparse file at config-custom/vault.override.yaml, or
+# INKLUSE_VAULT_<SECTION>_<KEY> environment variables (nested keys joined with
+# underscores). ${VAR} placeholders are resolved from the environment last. A
+# variable with the INKLUSE_VAULT_ prefix that names neither a key nor a
+# placeholder stops the vault at startup.
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  log_level: INFO
+
+vault:
+  # This vault's own public base URL, e.g. https://vault.example.com. Owner-signed
+  # claims (tenant creation) and purge statements name it and are compared with it
+  # exactly, so a statement made for one vault is refused by every other. Without a
+  # trailing slash: clients drop it before they sign, and the vault refuses to start
+  # with one.
+  base_url: ""
+
+# Who is calling. Every route except /api/health and /api/auth/config needs an
+# OIDC bearer token, which the vault validates itself against the issuer's
+# published keys. There is no "auth off": the vault refuses to start without an
+# issuer, a key set and an audience.
+auth:
+  # The issuer URL, compared exactly against the token's `iss` claim.
+  issuer: ""
+  # Where the issuer publishes its signing keys (JWKS).
+  jwks_url: ""
+  # A token is accepted when its `aud` names at least one of these.
+  # Comma-separated in INKLUSE_VAULT_AUTH_AUDIENCES.
+  audiences: []
+  # Operators: the subjects that administer this vault. They use /api/v1/admin
+  # (invites, every tenant's usage, quotas) and may create a tenant without an
+  # invite; everyone else needs an invite code an operator issued. Being an operator
+  # grants no access to any tenant's data. Comma-separated in
+  # INKLUSE_VAULT_AUTH_OPERATOR_SUBJECTS.
+  operator_subjects: []
+  # Subjects that read, as role reader, every tenant whose admins include an operator
+  # subject: records, blobs and statements, which are sealed or signed. Checked on each
+  # request against the current lists; nothing is stored per tenant, and tenants of
+  # anyone else are as closed to them as to a stranger. Typically the machine identity
+  # an operator's own computers sign in with. Comma-separated in
+  # INKLUSE_VAULT_AUTH_OPERATOR_READER_SUBJECTS.
+  operator_reader_subjects: []
+  # The quota of a tenant an operator creates without an invite (bytes; 50 GiB).
+  # Operators change any tenant's quota through /api/v1/admin/tenants. Quotas are
+  # not checked against the room on the blob volume or the database's disk: size
+  # those for the sum of the quotas. A write that finds its storage full is answered
+  # 507 storage_full.
+  operator_quota_bytes: 53687091200
+  # Clock skew tolerated on exp, nbf and iat.
+  leeway_seconds: 60
+  # The longest lifetime (exp minus iat) a token may have; longer-lived tokens are
+  # refused however valid their signature.
+  max_token_lifetime_seconds: 86400
+  # How long a fetched key set is used before it is fetched again.
+  jwks_cache_seconds: 3600
+  # Timeout of a request to the issuer's key set.
+  request_timeout_seconds: 10
+  # How long a validated token is remembered (never past its own expiry).
+  token_cache_seconds: 60
+  # How long a sign-in's revocation state is remembered before it is read again;
+  # also how often its last use is written.
+  sign_in_cache_seconds: 30
+  # Served by /api/auth/config to native clients that sign in with PKCE. A token
+  # whose `azp` or `client_id` is this client is listed as a native sign-in.
+  native_client_id: ""
+  # The scopes native clients ask for. `offline_access` asks for a refresh token;
+  # without one, a phone's sign-in ends with its first access token.
+  native_scopes: "openid offline_access"
+  # Days a sign-in on a phone lasts before its person has to sign in again: the
+  # lifetime the identity provider gives the refresh token, which the vault does not
+  # enforce. Served by /api/auth/config so the apps can say when a sign-in ends;
+  # null where it does not end or the provider's setting is unknown.
+  sign_in_days: null
+  # What tells one native sign-in from the next: the value of this claim, and if
+  # a pattern is set, its first group. A native token without a match is refused,
+  # so a change in the issuer's format shows as refused sign-ins, never as ones
+  # that cannot be revoked. With the default, a person's native sign-ins are one.
+  # Zitadel: claim `jti`, pattern `^(.+)-at_.+$` (its OIDC session id, stable
+  # across refreshes of one sign-in).
+  native_handle_claim: sub
+  native_handle_pattern: ""
+
+database:
+  # postgresql://user:password@host:5432/db; the vault connects with asyncpg whichever of
+  # postgresql://, postgres:// or postgresql+asyncpg:// it names.
+  url: ${INKLUSE_VAULT_DATABASE_URL}
+  pool_size: 5
+
+blobs:
+  # Directory that holds blob chunks and complete blobs.
+  path: /data/blobs
+  # An upload not completed within this many days is deleted.
+  incomplete_retention_days: 7
+  # How often expired uploads and the files of purged tenants are removed.
+  sweep_interval_seconds: 3600
+
+limits:
+  # Largest RecordBatch body accepted, in bytes.
+  max_batch_bytes: 67108864
+  # Largest Statement body accepted, in bytes.
+  max_statement_bytes: 4194304
+  # Largest import archive accepted, in bytes; it is written to the blob volume
+  # while it is verified, so the volume needs this much room besides the data.
+  max_import_bytes: 68719476736
+  # Default and largest page size of /records and /blobs.
+  default_page_size: 1000
+  max_page_size: 10000
+  # How far a signed wall time (a purge's) may run ahead of this vault's clock.
+  clock_skew_seconds: 300
+  # Requests per second each sign-in may make on average, and the burst above it;
+  # beyond that the vault answers 429 with Retry-After before reading the body.
+  # The limit stops a client that loops, not a writer that is busy. A writer sends
+  # one request after another, and a small attachment costs two (its chunk, its
+  # completion): at 10 ms a request, which a fast link to a vault nearby gives, one
+  # honest sign-in makes about 100 a second for as long as it has files to send.
+  # The average sits above that and the burst holds four seconds of it; a client
+  # that loops beyond both is still stopped within seconds. A writer that is
+  # refused anyway waits the Retry-After and goes on.
+  requests_per_second: 150
+  request_burst: 600
+  # Sign-ins whose request rate is tracked at once; the least recent is dropped.
+  rate_limit_tracked_sign_ins: 10000

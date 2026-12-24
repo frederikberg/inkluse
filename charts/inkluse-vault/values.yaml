@@ -1,0 +1,153 @@
+# Default values for inkluse-vault. Every vault setting not named here keeps the
+# default the image carries in config/vault.yaml; `config:` below overrides any of
+# them.
+
+# The vault keeps per-process state (sign-in cache, rate limits) and its blob volume
+# is ReadWriteOnce, so it runs as exactly one pod, replaced with `Recreate`.
+# values.schema.json allows only 1.
+replicaCount: 1
+
+image:
+  repository: ghcr.io/frederikberg/inkluse-vault
+  pullPolicy: IfNotPresent
+  # Defaults to the chart's appVersion.
+  tag: ""
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+vault:
+  # This vault's public base URL, compared exactly with what owner-signed claims and
+  # purge statements name (e.g. https://vault.example.com). Required.
+  baseUrl: ""
+
+auth:
+  # The OIDC issuer, compared exactly with the token's `iss`. Required.
+  issuer: ""
+  # The issuer's signing keys (JWKS). Required.
+  jwksUrl: ""
+  # Tokens are accepted when their `aud` names one of these. Required.
+  audiences: []
+  # Operators: the subjects that administer this vault (/api/v1/admin: invites, every
+  # tenant's usage, quotas) and may create a tenant without an invite. Being an operator
+  # grants no access to any tenant's data.
+  operatorSubjects: []
+  # Subjects that read, as role reader, every tenant whose admins include an operator:
+  # sealed records and blobs, signed statements. Decided per request, stored nowhere;
+  # typically the machine identity an operator's own computers sign in with.
+  operatorReaderSubjects: []
+  # Served to native clients by /api/auth/config; see native_scopes in
+  # config/vault.yaml.
+  nativeClientId: ""
+  nativeScopes: "openid offline_access"
+  # Days a native sign-in lasts before its person signs in again, as the identity
+  # provider sets it; served to the apps by /api/auth/config. Empty: not stated.
+  signInDays: null
+  # How one native sign-in is told from the next; see config/vault.yaml.
+  nativeHandleClaim: sub
+  nativeHandlePattern: ""
+
+database:
+  # A Secret holding the database URL, postgresql://user:password@host:5432/db (a
+  # CloudNativePG cluster's `<name>-app` Secret, key `uri`, is one).
+  # Required: the chart creates no database.
+  existingSecret: ""
+  urlKey: url
+
+# Any other value of config/vault.yaml, as a sparse override (same shape), e.g.
+#   limits:
+#     clock_skew_seconds: 120
+config: {}
+
+persistence:
+  # The blob volume (sealed attachments). Must be ReadWriteOnce or better. The vault
+  # does not check quotas against it: size it above the sum of the tenants' quotas
+  # (config/vault.yaml auth.operator_quota_bytes for an operator's own), with room
+  # for an import, which is held twice while it is verified.
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 100Gi
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # - host: vault.example.com
+  #   paths: [{path: /api, pathType: Prefix}]
+  hosts: []
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+# Migrations run before the server listens, so the startup budget bounds how long a
+# migration may take.
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 60
+
+# /api/health also answers whether the database does: not ready while it is down.
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []

@@ -1,0 +1,109 @@
+// Owner-signed statements (format.md §9).
+syntax = "proto3";
+
+package inkluse.v1;
+
+import "inkluse/v1/common.proto";
+import "inkluse/v1/entry.proto";
+
+// The stored and transferred form of a statement. The signature covers
+// Label("statement", tenant, class, name, u64(version), H2(body)), not this
+// message's encoding.
+message Statement {
+  bytes tenant = 1;               // 16 bytes
+  string statement_class = 2;     // "directory" | "redaction" | "purge" | "claim"
+  string name = 3;
+  uint64 version = 4;             // from 1, grows by exactly 1 per (class, name); 0 for a claim
+  bytes body = 5;                 // the class's body message, used as received
+  bytes signature = 6;            // owner triple signature, 32 512 bytes
+}
+
+// class "directory", name "main".
+message Directory {
+  KeySet owner = 1;
+  repeated Generation generations = 2;
+  repeated Device devices = 3;
+  int64 issued_at_ms = 4;
+  bytes prev_hash = 5;            // H2(body of the previous version); empty in version 1
+}
+
+message Generation {
+  uint32 number = 1;              // from 1
+  GenerationStatus status = 2;
+}
+
+enum GenerationStatus {
+  GENERATION_STATUS_UNSPECIFIED = 0;
+  GENERATION_STATUS_ACTIVE = 1;   // exactly one generation is active
+  GENERATION_STATUS_RETIRED = 2;  // readable, no longer written
+}
+
+message Device {
+  bytes id = 1;                   // 16 bytes, format.md §3.4
+  Role role = 2;
+  KeySet keys = 3;
+  bool watched = 4;               // judges judge this device's clocks; off for a device out of use
+  DeviceStatus status = 5;
+  // Set when status is REVOKED: the last seal that counts, by position and rh,
+  // or explicitly none. The oneof's numbers come before every later field, so
+  // its encoding stays in ascending field order (format.md §1).
+  oneof revoked_at {
+    RecordRef last_valid_seal = 6;
+    bool no_valid_seal = 7;
+  }
+  int64 enrolled_at_ms = 8;
+}
+
+enum DeviceStatus {
+  DEVICE_STATUS_UNSPECIFIED = 0;
+  DEVICE_STATUS_ACTIVE = 1;
+  DEVICE_STATUS_REVOKED = 2;
+}
+
+// class "redaction", names "1", "2", … contiguous, each at version 1.
+message Redaction {
+  repeated RedactionTarget targets = 1;  // entries only
+  repeated bytes blob_ids = 2;           // 16 bytes each
+  int64 wall_time_ms = 3;
+  uint32 note_gen = 4;                   // generation whose RK seals the note
+  bytes sealed_note = 5;                 // salt(32) ‖ ciphertext of a RedactionNote (format.md §8)
+}
+
+// Plaintext of Redaction.sealed_note: what the importer must never write again.
+message RedactionNote {
+  repeated MessageIdentity messages = 1;
+  repeated bytes identities = 2;         // Observation.identity values, 64 bytes each
+  repeated bytes file_hashes = 3;        // Media.signal_plaintext_hash of each redacted file, 32 bytes each
+}
+
+message MessageIdentity {
+  StableId chat = 1;
+  StableId author = 2;
+  int64 sent_time_ms = 3;
+}
+
+message RedactionTarget {
+  bytes device = 1;               // 16 bytes
+  uint32 gen = 2;
+  uint32 epoch = 3;
+  uint32 seq = 4;
+  bytes body_hash = 5;            // H2(record[84:]), 128 bytes
+}
+
+// class "purge", name "main", version 1.
+message Purge {
+  string vault = 1;               // the vault's base URL, compared exactly
+  int64 not_after_ms = 2;         // at most 7 days after wall_time_ms
+  int64 wall_time_ms = 3;
+  bytes nonce = 4;                // 16 random bytes; accepted once
+}
+
+// class "claim", name "main", version 0: presented with tenant creation,
+// never stored as a statement.
+message Claim {
+  string vault = 1;               // the vault's base URL, compared exactly
+  string oidc_issuer = 2;         // of the sign-in creating the tenant
+  string oidc_subject = 3;
+  int64 not_after_ms = 4;
+  bytes nonce = 5;                // 16 random bytes; accepted once
+}

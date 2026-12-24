@@ -1,0 +1,41 @@
+[package]
+name = "inkluse-cli"
+description = "The inkluse command"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "inkluse"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+inkluse-client = { path = "../client" }
+inkluse-core = { path = "../core" }
+inkluse-import = { path = "../import" }
+inkluse-model = { path = "../model" }
+inkluse-replica = { path = "../replica" }
+inkluse-signal-backup = { path = "../signal-backup" }
+prost.workspace = true
+prost-reflect.workspace = true
+rustix = { workspace = true, features = ["process", "termios"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+toml = "1.2.3"
+ureq.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+inkluse-client = { path = "../client", features = ["mock-vault"] }
+inkluse-fixtures = { path = "../../tools/fixtures", features = ["signal-folder"] }
+inkluse-signal-backup = { path = "../signal-backup", features = ["writer"] }
+tempfile.workspace = true
+tiny_http.workspace = true
+
+[lints]
+workspace = true

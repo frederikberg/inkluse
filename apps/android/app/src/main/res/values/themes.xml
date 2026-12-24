@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Inkluse" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- The sign-in redirect draws nothing: it hands the address over and finishes. -->
+    <style name="Theme.Inkluse.Redirect" parent="Theme.Inkluse">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

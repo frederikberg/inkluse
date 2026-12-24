@@ -1,0 +1,29 @@
+[package]
+name = "inkluse-e2e"
+description = "The phone side and Signal's folder for the end-to-end proof (scripts/e2e/proof.py)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "inkluse-e2e"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+inkluse-client = { path = "../../crates/client" }
+inkluse-core = { path = "../../crates/core" }
+inkluse-fixtures = { path = "../../tools/fixtures", features = ["signal-folder"] }
+inkluse-import = { path = "../../crates/import" }
+inkluse-mobile = { path = "../../crates/mobile" }
+inkluse-model = { path = "../../crates/model" }
+inkluse-signal-backup = { path = "../../crates/signal-backup" }
+prost.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

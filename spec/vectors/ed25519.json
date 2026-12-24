@@ -1,0 +1,61 @@
+{
+  "cases": [
+    {
+      "message": "696e6b6c7573652065643235353139207374726963746e657373",
+      "public_key": "b1e3c28a4443aef7a7bf63562f54e28d72c551338ddd120968f738049900f61f",
+      "reason": "valid",
+      "signature": "2c80f5fc075a8031bab4456f811da0f4683cc79a3840c88c977328152025349d1be1f31b03c71ff32b9a65c47eb731e0487024c540bc97abffb607028ee5020e",
+      "valid": true
+    },
+    {
+      "message": "616e6f74686572206d657373616765",
+      "public_key": "b1e3c28a4443aef7a7bf63562f54e28d72c551338ddd120968f738049900f61f",
+      "reason": "wrong message",
+      "signature": "2c80f5fc075a8031bab4456f811da0f4683cc79a3840c88c977328152025349d1be1f31b03c71ff32b9a65c47eb731e0487024c540bc97abffb607028ee5020e",
+      "valid": false
+    },
+    {
+      "message": "696e6b6c7573652065643235353139207374726963746e657373",
+      "public_key": "b1e3c28a4443aef7a7bf63562f54e28d72c551338ddd120968f738049900f61f",
+      "reason": "non-canonical S (S + L)",
+      "signature": "2c80f5fc075a8031bab4456f811da0f4683cc79a3840c88c977328152025349d08b5e9781d2a324b02375d675db110f5487024c540bc97abffb607028ee5021e",
+      "valid": false
+    },
+    {
+      "message": "696e6b6c7573652065643235353139207374726963746e657373",
+      "public_key": "0100000000000000000000000000000000000000000000000000000000000000",
+      "reason": "small-order A and R (identity), S = 0",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "message": "736d616c6c2d6f72646572206b65792031",
+      "public_key": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "reason": "A of order 8, R identity, S = 0, 8 | k",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "message": "696e6b6c7573652065643235353139207374726963746e657373",
+      "public_key": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "reason": "non-canonical A (y = p + 1)",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "message": "696e6b6c7573652065643235353139207374726963746e657373",
+      "public_key": "0100000000000000000000000000000000000000000000000000000000000080",
+      "reason": "non-canonical A (x = 0 with sign bit)",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "message": "696e6b6c7573652065643235353139207374726963746e657373",
+      "public_key": "b1e3c28a4443aef7a7bf63562f54e28d72c551338ddd120968f738049900f61f",
+      "reason": "non-canonical R",
+      "signature": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f1be1f31b03c71ff32b9a65c47eb731e0487024c540bc97abffb607028ee5020e",
+      "valid": false
+    }
+  ],
+  "description": "Ed25519 verification with the strict checks of spec/format.md §2.6. The small-order and non-canonical-A cases satisfy the verification equation once the point is decoded permissively; only the strict checks refuse them."
+}

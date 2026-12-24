@@ -1,0 +1,20 @@
+// Payloads of the text forms in format.md §11.
+syntax = "proto3";
+
+package inkluse.v1;
+
+import "inkluse/v1/common.proto";
+
+// inkluse-read-key-1: what a reader needs to read a tenant.
+message ReadKey {
+  bytes owner_anchor = 1;              // OA, 64 bytes; the tenant id follows from it
+  string vault = 2;                    // vault base URL; empty for a folder vault
+  repeated GenerationKey keys = 3;
+  DirectoryPin floor = 4;              // directory at issue
+  int64 issued_at_ms = 5;
+}
+
+message GenerationKey {
+  uint32 generation = 1;
+  bytes reader_key = 2;                // RK[g], 64 bytes
+}

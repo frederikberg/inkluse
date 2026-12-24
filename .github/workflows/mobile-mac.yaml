@@ -1,0 +1,80 @@
+name: Phone library on a Mac
+
+# Builds crates/mobile for iPhones and for the simulator into the xcframework of
+# scripts/mobile/build-xcframework.sh, compiles the Swift bindings package in
+# Swift 6 language mode for both, and runs its tests on a simulator. CI calls
+# it for a pull request that touches the library, a crate it builds on or its
+# scripts, inside the gate `CI ok`; a dispatch asks again.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xcframework:
+    name: iPhone library and Swift bindings
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.1'
+
+      # A boot is minutes of waiting, not of work, so it overlaps the build.
+      - name: Start a simulator
+        id: sim
+        run: echo "udid=$(apps/ios/Tooling/sim/boot.sh start)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+
+      - name: Build the xcframework and generate the Swift bindings
+        run: |
+          set -o pipefail
+          scripts/mobile/build-xcframework.sh 2>&1 | tee /tmp/rust.log | grep -vE '^\s+(Compiling|Downloaded|Downloading) '
+          du -sh crates/mobile/swift/InkluseMobileFFI.xcframework/*
+
+      - name: Compile for iPhones in Swift 6 mode
+        working-directory: crates/mobile/swift
+        run: |
+          set -o pipefail
+          xcodebuild -scheme InkluseMobile -destination 'generic/platform=iOS' \
+            -derivedDataPath ../../../build/dd CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee /tmp/build-device.log | grep -E 'error|warning:|BUILD' || true
+          grep -q 'BUILD SUCCEEDED' /tmp/build-device.log
+
+      - name: Wait for the simulator
+        run: apps/ios/Tooling/sim/boot.sh wait "${{ steps.sim.outputs.udid }}"
+
+      - name: Test on the simulator
+        working-directory: crates/mobile/swift
+        run: |
+          set -o pipefail
+          # Xcode names the scheme that holds the tests of a package with more than one
+          # target <package>-Package.
+          scheme=$(xcodebuild -list -json | python3 -c "
+          import json, sys
+          s = json.load(sys.stdin)
+          names = (s.get('workspace') or s.get('project'))['schemes']
+          print(next((n for n in names if n.endswith('-Package')), 'InkluseMobile'))
+          ")
+          xcodebuild -scheme "$scheme" -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath ../../../build/dd CODE_SIGNING_ALLOWED=NO test 2>&1 \
+            | tee /tmp/test-sim.log | grep -E 'error|warning:|Test (Case|Suite)|TEST' || true
+          grep -q 'TEST SUCCEEDED' /tmp/test-sim.log
+
+      - name: Surface errors
+        if: failure()
+        run: grep -hE 'error(:|\[)' /tmp/rust.log /tmp/build-device.log /tmp/test-sim.log 2>/dev/null | sort -u | head -60 || true

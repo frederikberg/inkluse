@@ -1,0 +1,81 @@
+# Every default of the inkluse command line, built into the binary. A user's
+# file (~/.config/inkluse/config.toml, or the one --config names) sets what
+# differs, with the same keys; a flag overrides both. A key that is commented
+# out here has no default: a command that needs it says which key to set.
+#
+# Paths may start with ~/ for the home directory.
+
+# Where the archive lives: the vault's base URL, exactly as the vault itself
+# is configured (vault.base_url), or the path of a folder vault. The first
+# sync writes it from the read key when it is not set (login reads it from
+# the key too); a folder vault is
+# never named by a read key and is set here.
+# vault = "https://vault.example.org"
+
+# The owner anchor (inkluse-anchor-1.…). Never typed: the first sync and
+# init write it into <state_dir>/archive.toml, which sits between these
+# defaults and the user's file.
+# anchor = "inkluse-anchor-1.…"
+
+# Where the read key comes from: a source as `inkluse --help` describes,
+# never the key itself. A failing command means the key is locked.
+# read_key_from = "cmd:pass show inkluse/read-key"
+
+# Where the archive key comes from for init, read-key, rotate, device and
+# redact, purge; without it they ask on the terminal.
+# archive_key_from = "cmd:op read op://Private/inkluse/archive-key"
+
+# Where Signal's backup key (inkluse-signal-backup-key-1.…) comes from for
+# `import`; `inkluse signal-key derive` makes it from Signal's recovery key.
+# signal_key_from = "cmd:pass show inkluse/signal-backup-key"
+
+# A token for unattended use against a vault, from a source of the same kind.
+# Without it, commands use the sign-in `inkluse login` keeps in state_dir.
+# token_from = "file:/run/secrets/inkluse-token"
+
+# The encrypted local copy every reading command reads. It holds the text;
+# attachments stay at the vault, and `media get` and `export` fetch them
+# (`mirror` keeps a sealed copy of every file elsewhere).
+local_copy = "~/.local/share/inkluse/local-copy.db"
+
+# The sign-in, the memory of what status verified (the device list, each
+# device's newest seal, the id of every file the vault listed: about 22 bytes
+# a file), mirror cursors, the configuration the first sync writes, and under
+# import/ the device key and state of this computer when it imports.
+state_dir = "~/.local/state/inkluse"
+
+# Seatbelts: one filter on every read, sql included. They prevent accidents,
+# not attacks. When agent_chats is set, only these chats appear; the chats in
+# hidden_chats never do. An entry is any id of the person or group as
+# `inkluse chats` or `inkluse people` shows it (aci:…, e164:+…, group:…), in
+# any letter case; one that is no id stops every command, one that names no
+# chat of the local copy is said at every read. Both lists are lifted by
+# --include-hidden. Chats never accepted (message requests, blocked contacts
+# and groups) are left out unless --include-unaccepted.
+# agent_chats = ["aci:…", "group:…"]
+hidden_chats = []
+
+# Records or blobs asked for per request; a sync commits once per page.
+page_size = 500
+# Seconds one request to a vault may take.
+timeout_seconds = 300
+
+[clocks]
+# A watched device's phone clock (its newest checkpoint) and source clock
+# (the newest backup it archived): first a warning, then an alarm.
+warning_hours = 48
+alarm_hours = 72
+# A signed time further ahead of this machine's clock makes a device
+# unverified.
+skew_minutes = 5
+
+[limits]
+search = 20
+people = 50
+# Messages before and after the centre that `read` shows.
+read_before = 20
+read_after = 20
+sql_rows = 10000
+sql_seconds = 30
+# Largest attachment `media get` writes.
+media_bytes = 1073741824

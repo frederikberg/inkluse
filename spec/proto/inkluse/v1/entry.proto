@@ -1,0 +1,159 @@
+// The plaintext of a sealed entry (format.md §5.1). Writers interpret only
+// the fields named here; the meaning of Signal's own bytes lives in readers.
+syntax = "proto3";
+
+package inkluse.v1;
+
+message Entry {
+  oneof kind {
+    Observation observation = 1;
+    Media media = 2;
+    ImportReport import_report = 3;
+  }
+}
+
+// One unit of source data, stored as received.
+message Observation {
+  Source source = 1;
+  RawKind raw_kind = 2;
+  bytes account_id = 3;            // the source account: Signal's backup id, 16 bytes
+  bytes raw = 4;                   // the source message after the strip rules of spec/field-table.md
+  int64 observed_at_ms = 5;
+  bytes identity = 6;              // spec/field-table.md, Identity
+  uint32 canonical_table = 7;      // the field table the observation was made under; not part of its identity
+  // Every backup-local number occurring anywhere in raw, the frame's own id
+  // included, with what it resolved to in its own snapshot. Readers project
+  // from raw and refs only, never from another snapshot's numbering; a local
+  // number missing here projects as an unresolved reference.
+  repeated LocalRef refs = 8;
+  string snapshot = 9;             // source snapshot name, e.g. "signal-backup-2026-12-20-03-31-07"
+  repeated string stripped = 10;   // fields removed from raw (spec/field-table.md), e.g. "Contact.profileKey"
+  // Among the chat items of its snapshot with its chat, author and sent time,
+  // this one's number in backup order; 0 for one alone (spec/field-table.md,
+  // Messages at one sent time). Not part of the identity.
+  uint32 message_ordinal = 11;
+}
+
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_SIGNAL_BACKUP = 1;        // Signal's on-device backup folder
+  SOURCE_SIGNAL_EXPORT = 2;        // Signal's plaintext "Export Chats"
+}
+
+enum RawKind {
+  RAW_KIND_UNSPECIFIED = 0;
+  RAW_KIND_BACKUP_INFO = 1;        // the backup's leading BackupInfo message
+  RAW_KIND_BACKUP_FRAME = 2;       // one Frame of the backup
+  RAW_KIND_EXPORT_LINE = 3;        // one line of an export's main.jsonl
+}
+
+// Readers keep kinds they do not know and project them as unresolved references.
+message LocalRef {
+  LocalRefKind kind = 1;
+  uint64 local_id = 2;             // the number as it appears in raw
+  StableId stable = 3;
+}
+
+enum LocalRefKind {
+  LOCAL_REF_KIND_UNSPECIFIED = 0;
+  LOCAL_REF_KIND_RECIPIENT = 1;
+  LOCAL_REF_KIND_CHAT = 2;
+  LOCAL_REF_KIND_CUSTOM_COLOR = 3;
+}
+
+// An identifier that survives Signal renumbering its backup. A chat is
+// identified by the stable id of its recipient.
+message StableId {
+  oneof id {
+    bytes aci = 1;                 // 16 bytes
+    bytes pni = 2;                 // 16 bytes, when a contact has no ACI
+    string e164 = 3;               // fallback for contacts with neither
+    bytes group = 4;               // H2t(Label("group", master key), 32); the key itself is stripped
+    bytes distribution_list = 5;   // the list's distribution id, 16 bytes
+    bytes call_link = 6;           // H2t(Label("call-link", root key), 32)
+    bool self = 7;                 // the account itself
+    bool release_notes = 8;        // Signal's release-notes channel
+    bool deleted_contact = 9;      // a recipient Signal keeps with no identifier
+    string username = 10;          // a contact with no other identifier
+    bytes custom_color = 11;       // H2t(Label("custom-color", …), 32)
+  }
+}
+
+// An attachment's file, stored as a blob (format.md §7).
+message Media {
+  BlobRef blob = 1;
+  bytes account_id = 2;            // the source account: Signal's backup id, 16 bytes
+  string signal_media_name = 3;    // Signal's media name, as information
+  string mime_type = 4;
+  string file_name = 5;
+  bytes thumbnail = 6;             // small JPEG or empty
+  int64 observed_at_ms = 7;
+  // Signal's plaintextHash of the file (SHA-256, 32 bytes), checked against
+  // the decrypted file: the key media is deduplicated and linked by.
+  bytes signal_plaintext_hash = 8;
+}
+
+message BlobRef {
+  bytes id = 1;                    // 16 bytes
+  bytes secret = 2;                // BS, 64 bytes
+  bytes plaintext_hash = 3;        // h = H2(file), 128 bytes
+  bytes ciphertext_hash = 4;       // hc = H2(blob), 128 bytes
+  uint64 size = 5;                 // S
+  uint32 chunk_count = 6;          // N
+}
+
+// The result of one import run; also what the first run shows the person.
+message ImportReport {
+  int64 started_at_ms = 1;
+  int64 finished_at_ms = 2;
+  string snapshot = 3;
+  int64 snapshot_created_at_ms = 4;  // "archive complete up to"
+  uint64 observations_written = 5;
+  uint64 observations_known = 6;     // seen before, not written
+  uint64 media_written = 7;
+  uint64 media_referenced = 8;
+  uint64 media_missing = 9;          // attachments a complete snapshot lacks
+  repeated ChatCount chats = 10;
+  repeated Skipped skipped = 11;
+  bool dry_run = 12;
+  string source_version = 13;        // the app version that wrote the source; empty when it states none
+  uint64 messages_new = 14;          // messages the archive did not hold
+  uint64 messages_changed = 15;      // known messages with a new observation
+  repeated FieldCount unknown_removed = 16;  // fields the schema does not define, removed, by path
+  uint64 media_bytes_waiting = 17;   // media referenced and not archived yet
+  uint64 media_bytes_waiting_for_signal = 18;  // of those, what waits for Signal to finish its snapshot
+  bool snapshot_complete = 19;       // the snapshot had its completion marker
+  uint64 media_not_on_phone = 20;    // attachments the source holds no local copy of
+  uint64 media_damaged = 21;         // attachments present that failed a check
+  Breaker breaker = 22;              // set when the breaker tripped
+  bool past_breaker = 23;            // the run was told to go past the breaker
+}
+
+// A field path, e.g. "Message.number", and how often it occurred.
+message FieldCount {
+  string path = 1;
+  uint64 count = 2;
+}
+
+// What tripped the breaker: of the known messages, how many would get a new
+// observation, and how many of those the run wrote as its sample.
+message Breaker {
+  uint64 known_messages = 1;
+  uint64 changed_messages = 2;
+  uint64 sample_size = 3;
+}
+
+message ChatCount {
+  StableId chat = 1;
+  uint64 messages = 2;
+  int64 first_sent_ms = 3;
+  int64 last_sent_ms = 4;
+  uint64 timed_messages = 5;
+  uint64 skipped_by_policy = 6;
+}
+
+message Skipped {
+  string what = 1;
+  string reason = 2;
+  uint64 count = 3;
+}

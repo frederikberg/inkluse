@@ -1,0 +1,73 @@
+[project]
+name = "inkluse-vault"
+version = "0.2.0"
+description = "Inkluse vault: a multi-tenant store for sealed Signal archives"
+requires-python = ">=3.15"
+license = "AGPL-3.0-only"
+authors = [{name = "Frederik Berg"}]
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "sqlalchemy[asyncio]>=2.1.1,<2.2",
+    "asyncpg>=0.30.0",
+    "alembic>=1.14.0",
+    "pydantic>=2.0.0",
+    "pyyaml>=6.0.0",
+    "pyjwt[crypto]>=2.10.0",
+    "cryptography>=51.0.0",
+    "httpx>=0.28.0",
+    # The generated modules in src/inkluse/ need a runtime at least as new as
+    # the generator (scripts/generate_python_proto.py).
+    "protobuf>=7.37.0",
+]
+
+[project.urls]
+Repository = "https://github.com/frederikberg/inkluse"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "testcontainers[postgres]>=4.15.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+    "types-PyYAML>=6.0.0",
+    "types-protobuf>=6.0.0",
+    "grpcio-tools>=1.86.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/inkluse_vault", "src/inkluse"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Skips name what a run did not judge, such as vector cases the vault has no check for.
+addopts = "-rs"
+pythonpath = ["."]
+markers = [
+    "unit: Unit tests (no external services)",
+    "pg: Integration tests against Postgres via testcontainers",
+    "e2e: End-to-end tests against the full stack",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+extend-exclude = ["src/inkluse"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.mypy]
+python_version = "3.15"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+exclude = ["src/inkluse/"]
+
+[[tool.mypy.overrides]]
+module = ["grpc_tools.*"]
+ignore_missing_imports = true

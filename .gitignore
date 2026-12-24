@@ -1,0 +1,32 @@
+# Rust
+/target/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+uv.lock
+
+# Environment
+.env
+.dev.env
+.prod.env
+
+# Custom config overrides
+config-custom/*.yaml
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+
+# OS
+.DS_Store
+Thumbs.db

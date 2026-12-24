@@ -1,0 +1,296 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1C0000000000000000000012 /* InkluseKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1C0000000000000000000011 /* InkluseKit */; };
+		1C000000000000000000001A /* InkluseMobile in Frameworks */ = {isa = PBXBuildFile; productRef = 1C0000000000000000000019 /* InkluseMobile */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1C0000000000000000000003 /* Inkluse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Inkluse.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1C0000000000000000000013 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
+		1C0000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1C0000000000000000000006 /* Inkluse */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Inkluse;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1C0000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1C0000000000000000000012 /* InkluseKit in Frameworks */,
+				1C000000000000000000001A /* InkluseMobile in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1C0000000000000000000004 = {
+			isa = PBXGroup;
+			children = (
+				1C0000000000000000000006 /* Inkluse */,
+				1C0000000000000000000014 /* Config */,
+				1C0000000000000000000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1C0000000000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1C0000000000000000000003 /* Inkluse.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1C0000000000000000000014 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				1C0000000000000000000013 /* Version.xcconfig */,
+				1C0000000000000000000017 /* Info.plist */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1C0000000000000000000002 /* Inkluse */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1C000000000000000000000B /* Build configuration list for PBXNativeTarget "Inkluse" */;
+			buildPhases = (
+				1C0000000000000000000007 /* Sources */,
+				1C0000000000000000000008 /* Frameworks */,
+				1C0000000000000000000009 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1C0000000000000000000006 /* Inkluse */,
+			);
+			name = Inkluse;
+			packageProductDependencies = (
+				1C0000000000000000000011 /* InkluseKit */,
+				1C0000000000000000000019 /* InkluseMobile */,
+			);
+			productName = Inkluse;
+			productReference = 1C0000000000000000000003 /* Inkluse.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1C0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					1C0000000000000000000002 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+				};
+			};
+			buildConfigurationList = 1C000000000000000000000A /* Build configuration list for PBXProject "Inkluse" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1C0000000000000000000004;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				1C0000000000000000000010 /* XCLocalSwiftPackageReference "InkluseKit" */,
+				1C0000000000000000000018 /* XCLocalSwiftPackageReference "../../crates/mobile/swift" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 1C0000000000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1C0000000000000000000002 /* Inkluse */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1C0000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1C0000000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1C000000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1C0000000000000000000013 /* Version.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		1C000000000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1C0000000000000000000013 /* Version.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		1C000000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Inkluse;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Inkluse shows the read key for your computer only after Face ID.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		1C000000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Distribution";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = CSHG4AV9YH;
+				PROVISIONING_PROFILE_SPECIFIER = "Inkluse App Store";
+				CURRENT_PROJECT_VERSION = "$(CURRENT_PROJECT_VERSION)";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Inkluse;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Inkluse shows the read key for your computer only after Face ID.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "$(MARKETING_VERSION)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1C000000000000000000000A /* Build configuration list for PBXProject "Inkluse" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1C000000000000000000000C /* Debug */,
+				1C000000000000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1C000000000000000000000B /* Build configuration list for PBXNativeTarget "Inkluse" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1C000000000000000000000E /* Debug */,
+				1C000000000000000000000F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		1C0000000000000000000010 /* XCLocalSwiftPackageReference "InkluseKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = InkluseKit;
+		};
+		1C0000000000000000000018 /* XCLocalSwiftPackageReference "../../crates/mobile/swift" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../crates/mobile/swift;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1C0000000000000000000011 /* InkluseKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = InkluseKit;
+		};
+		1C0000000000000000000019 /* InkluseMobile */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = InkluseMobile;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 1C0000000000000000000001 /* Project object */;
+}

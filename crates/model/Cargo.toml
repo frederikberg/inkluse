@@ -1,0 +1,31 @@
+[package]
+name = "inkluse-model"
+description = "Entry semantics, the canonical identity walker, projection of Signal frames into rows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+inkluse-core = { path = "../core" }
+prost.workspace = true
+prost-reflect.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+inkluse-fixtures = { path = "../../tools/fixtures", features = ["signal-folder"] }
+inkluse-signal-backup = { path = "../signal-backup" }
+proptest.workspace = true
+prost-reflect = { workspace = true, features = ["serde"] }
+serde_json5.workspace = true
+tempfile.workspace = true
+
+[build-dependencies]
+prost.workspace = true
+prost-build.workspace = true
+protox.workspace = true
+
+[lints]
+workspace = true

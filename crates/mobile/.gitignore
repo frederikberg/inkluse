@@ -1,0 +1,11 @@
+# Made by scripts/mobile/: the bindings and the built libraries.
+/kotlin/generated/
+/kotlin/jniLibs/
+/swift/InkluseMobileFFI.xcframework/
+/swift/Sources/InkluseMobile/InkluseMobile.swift
+/swift/Sources/InkluseMobileFFI/InkluseMobileFFI.h
+# Build output of the two test projects.
+/kotlin/.gradle/
+/kotlin/.kotlin/
+/kotlin/build/
+/swift/.build/

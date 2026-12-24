@@ -1,0 +1,127 @@
+name: Signal's format
+
+# Whether the reader of Signal's backup still agrees with Signal's newest libsignal release: the
+# libsignal crates the tests compare against are moved to libsignal's newest tag, the test cases
+# vendored from libsignal are taken from that tag, and the reader's cross-check against libsignal
+# and the walker's tests run on them. A backup schema that differs from the vendored one fails as
+# well, since the field table is bound to it (crates/model/libsignal/README.md). Any failure opens
+# an issue, or comments on the one still open for that tag.
+#
+# Weekly, and on dispatch: GitHub stops the schedules of a public repository after 60 days
+# without activity, so a weekly dispatch from outside keeps it running through a quiet stretch:
+#   gh workflow run signal-format.yaml --repo frederikberg/inkluse
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'A libsignal tag to check instead of the newest'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: signal-format
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: The reader against libsignal's newest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: libsignal's newest tag and the pinned one
+        id: tags
+        env:
+          WANTED: ${{ inputs.tag }}
+        run: |
+          set -o pipefail
+          pinned=$(sed -n 's|^libsignal-core = { git = "https://github.com/signalapp/libsignal", tag = "\(v[^"]*\)" }$|\1|p' Cargo.toml)
+          [ -n "$pinned" ] || { echo "::error::no libsignal tag in Cargo.toml"; exit 1; }
+          newest=${WANTED:-$(git ls-remote --tags --refs https://github.com/signalapp/libsignal 'v*' \
+            | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)}
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+          echo "libsignal: pinned $pinned, checked $newest"
+
+      # The vendored schema stays what the reader is built with; only the tests' inputs move.
+      - name: Take libsignal's crates and test cases from that tag
+        env:
+          PINNED: ${{ steps.tags.outputs.pinned }}
+          NEWEST: ${{ steps.tags.outputs.newest }}
+        run: |
+          sed -i "\|github.com/signalapp/libsignal|s|tag = \"$PINNED\"|tag = \"$NEWEST\"|" Cargo.toml
+          python3 scripts/vendor_libsignal.py --ref "$NEWEST" | tee "$RUNNER_TEMP/vendored.txt"
+          git diff --stat -- crates/model/libsignal/backup.proto > "$RUNNER_TEMP/schema.txt"
+          git checkout -- crates/model/libsignal/backup.proto
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl file perl protobuf-compiler
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: The reader against libsignal
+        id: reader
+        run: cargo test -p inkluse-signal-backup --test libsignal
+
+      - name: The walker against libsignal's test cases
+        id: walker
+        if: ${{ !cancelled() && steps.reader.outcome != 'skipped' }}
+        run: cargo test -p inkluse-model --test walker
+
+      - name: Signal's backup schema is the vendored one
+        id: schema
+        if: ${{ !cancelled() }}
+        env:
+          NEWEST: ${{ steps.tags.outputs.newest }}
+        run: |
+          if [ -s "$RUNNER_TEMP/schema.txt" ]; then
+            echo "::error::backup.proto differs between the vendored commit and libsignal $NEWEST"
+            cat "$RUNNER_TEMP/schema.txt"
+            exit 1
+          fi
+
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINNED: ${{ steps.tags.outputs.pinned }}
+          NEWEST: ${{ steps.tags.outputs.newest }}
+          READER: ${{ steps.reader.outcome }}
+          WALKER: ${{ steps.walker.outcome }}
+          SCHEMA: ${{ steps.schema.outcome }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Signal's format: libsignal ${NEWEST:-release} fails the format watch"
+          {
+            echo "The weekly check against libsignal ${NEWEST:-(not resolved)} failed: $RUN"
+            echo
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| The reader against libsignal (crates/signal-backup) | ${READER:-not run} |"
+            echo "| The walker against libsignal's test cases (crates/model) | ${WALKER:-not run} |"
+            echo "| backup.proto is the vendored one | ${SCHEMA:-not run} |"
+            echo
+            echo "Pinned: $PINNED. A newer schema is a field-table change (crates/model/libsignal/README.md)."
+            if [ -s "$RUNNER_TEMP/vendored.txt" ]; then
+              echo
+              echo "Test cases that changed:"
+              echo
+              sed 's/^/- /' "$RUNNER_TEMP/vendored.txt"
+            fi
+          } > "$RUNNER_TEMP/issue.md"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
+            --json number,title --jq "[.[] | select(.title == \"$title\") | .number][0] // empty")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/issue.md"
+          fi

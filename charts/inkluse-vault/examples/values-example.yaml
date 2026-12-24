@@ -1,0 +1,21 @@
+# A minimal installation: a database URL in a Secret named inkluse-vault-db (key
+# `url`), and an OIDC issuer.
+vault:
+  baseUrl: https://vault.example.com
+auth:
+  issuer: https://id.example.com
+  jwksUrl: https://id.example.com/oauth/v2/keys
+  audiences:
+    - "123456789012345678"
+  operatorSubjects:
+    - "234567890123456789"
+  operatorReaderSubjects:
+    - "456789012345678901"
+  nativeClientId: "345678901234567890@inkluse"
+database:
+  existingSecret: inkluse-vault-db
+persistence:
+  size: 100Gi
+config:
+  limits:
+    clock_skew_seconds: 120

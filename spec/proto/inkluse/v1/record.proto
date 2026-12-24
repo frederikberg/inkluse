@@ -1,0 +1,35 @@
+// Messages inside clear records (format.md §6). A clear record is
+// header ‖ u32(len(msg)) ‖ msg ‖ signatures; these are the msg.
+syntax = "proto3";
+
+package inkluse.v1;
+
+import "inkluse/v1/common.proto";
+
+// Record kind 0, always at seq 0.
+message Open {
+  int64 wall_time_ms = 1;
+  string software = 2;           // writer name and version, e.g. "inkluse-import 0.1.0"
+  DirectoryPin directory = 3;
+  bytes u_prev = 4;              // u after the device's preceding epoch (u_{-1} for the first), 128 bytes
+}
+
+// Record kinds 2 (mark) and 3 (seal). The record's own seq is the count of
+// records it covers.
+message Checkpoint {
+  int64 wall_time_ms = 1;
+  DirectoryPin directory = 2;
+  bytes t_prev = 3;              // t through seq - 1, 128 bytes
+  bytes u_prev = 4;              // equal to this epoch's Open.u_prev, 128 bytes
+  bool final = 5;                // the epoch's last record
+  int64 source_as_of_ms = 6;     // BackupInfo.backupTimeMs of the newest backup whose text is imported; 0 if none
+  ImportResult last_import = 7;
+}
+
+enum ImportResult {
+  IMPORT_RESULT_NONE = 0;        // no import has run, or the writer has no source
+  IMPORT_RESULT_OK = 1;
+  IMPORT_RESULT_WAITING = 2;     // no complete snapshot available
+  IMPORT_RESULT_FAILED = 3;
+  IMPORT_RESULT_OK_MEDIA_INCOMPLETE = 4;  // text imported, some attachments not yet present
+}

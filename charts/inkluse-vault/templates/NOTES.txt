@@ -1,0 +1,12 @@
+The Inkluse vault serves {{ .Values.vault.baseUrl }} through the Service
+{{ include "inkluse-vault.fullname" . }}:{{ .Values.service.port }}.
+
+Only /api/health and /api/auth/config answer without a token; everything else needs a
+bearer token from {{ .Values.auth.issuer }}.
+
+Operators ({{ join ", " .Values.auth.operatorSubjects | default "none configured" }}) administer
+the vault: they issue invite codes at POST /api/v1/admin/invites, which everyone else needs to
+create a tenant, and create their own tenants without one.
+{{- with .Values.auth.operatorReaderSubjects }}
+Operator reader subjects ({{ join ", " . }}) read every tenant an operator administers.
+{{- end }}

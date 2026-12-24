@@ -1,0 +1,571 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  # Until main is protected and only takes tested pull requests, a push is its only run.
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      python: ${{ steps.filter.outputs.python }}
+      image: ${{ steps.filter.outputs.image }}
+      chart: ${{ steps.filter.outputs.chart }}
+      refdecrypt: ${{ steps.filter.outputs.refdecrypt }}
+      swift-kit: ${{ steps.filter.outputs.swift-kit }}
+      android: ${{ steps.filter.outputs.android }}
+      bindings: ${{ steps.filter.outputs.bindings }}
+      iphone: ${{ steps.filter.outputs.iphone }}
+      phone-library-mac: ${{ steps.filter.outputs.phone-library-mac }}
+      checks: ${{ steps.filter.outputs.checks }}
+      vendored: ${{ steps.filter.outputs.vendored }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            rust:
+              - 'crates/**'
+              - 'tools/fixtures/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'spec/proto/**'
+              - 'spec/vectors/**'
+              - 'scripts/third_party_notices.py'
+              - '.github/workflows/ci.yaml'
+            refdecrypt:
+              - 'tools/refdecrypt/**'
+              - 'spec/vectors/**'
+              - '.github/workflows/ci.yaml'
+            python:
+              - 'server/**'
+              - 'config/**'
+              - 'scripts/**'
+              - 'spec/proto/**'
+              - 'spec/api/**'
+              - '.github/workflows/ci.yaml'
+            image:
+              - 'docker/**'
+              - 'scripts/python_notices.py'
+              - 'server/**'
+              - 'config/**'
+              - '.github/workflows/ci.yaml'
+            chart:
+              - 'charts/**'
+              - '.github/workflows/ci.yaml'
+            swift-kit:
+              - 'apps/ios/**'
+              - 'spec/phone-states.json'
+              - '.github/workflows/ci.yaml'
+            android:
+              - 'apps/android/**'
+              - 'crates/**'
+              - 'tools/fixtures/**'
+              - 'config/import.json5'
+              - 'scripts/mobile/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yaml'
+              - '.github/workflows/android-e2e.yaml'
+            bindings:
+              - 'crates/**'
+              - 'tools/fixtures/**'
+              - 'config/import.json5'
+              - 'scripts/mobile/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yaml'
+            iphone:
+              - 'apps/ios/**'
+              - 'crates/**'
+              - 'tools/fixtures/**'
+              - 'config/import.json5'
+              - 'spec/phone-states.json'
+              - 'scripts/mobile/**'
+              - 'Cargo.lock'
+              - '.github/workflows/mac.yaml'
+              - '.github/workflows/ci.yaml'
+            phone-library-mac:
+              - 'crates/**'
+              - 'config/import.json5'
+              - 'scripts/mobile/**'
+              - 'Cargo.lock'
+              - '.github/workflows/mobile-mac.yaml'
+              - '.github/workflows/ci.yaml'
+            checks:
+              - '.github/**'
+              - 'scripts/tests/**'
+              - 'scripts/vendor_libsignal.py'
+              - 'docs/phone-apps.md'
+              - 'apps/ios/**'
+              - 'apps/android/**'
+              - 'spec/phone-states.json'
+              - 'crates/model/libsignal/**'
+              - 'crates/signal-backup/tests/libsignal/**'
+            vendored:
+              - 'crates/model/libsignal/**'
+              - 'crates/signal-backup/tests/libsignal/**'
+              - 'scripts/vendor_libsignal.py'
+              - '.github/workflows/ci.yaml'
+
+  rust:
+    name: Rust
+    needs: detect
+    if: ${{ needs.detect.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl file perl protobuf-compiler
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Check
+        run: cargo check --workspace --all-targets --locked
+
+      - name: The third-party notices of the iPhone app and the inkluse command are current
+        run: python3 scripts/third_party_notices.py --check
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # Includes the vector tests: the core crate rebuilds spec/vectors and
+      # compares, and runs the NIST vectors in spec/vectors/nist.json.
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # spec/format.md §2.4: the format crate uses operating-system randomness only.
+      - name: No user-space random generator in the format crate
+        run: |
+          if cargo tree -p inkluse-core -e normal --prefix none | grep -E '^rand(_chacha|_pcg|_xorshift|_hc)? '; then
+            echo "crates/core depends on a user-space random generator"
+            exit 1
+          fi
+
+  python:
+    name: Vault server and contract
+    needs: detect
+    if: ${{ needs.detect.outputs.python == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Install
+        run: uv pip install --system -e ".[dev]"
+
+      - name: Lint
+        run: ruff check . ../scripts
+
+      - name: Type check
+        run: mypy src/
+
+      # The committed modules in server/src/inkluse/ are what the vault imports.
+      - name: Generated protobuf modules are current
+        run: python ../scripts/generate_python_proto.py --check
+
+      - name: OpenAPI contract validates
+        env:
+          # renovate: datasource=pypi depName=openapi-spec-validator
+          OPENAPI_SPEC_VALIDATOR_VERSION: 0.9.0
+        run: uvx "openapi-spec-validator==${OPENAPI_SPEC_VALIDATOR_VERSION}" ../spec/api/openapi.yaml
+
+      # Includes the check of the generated OpenAPI against spec/api/openapi.yaml.
+      - name: Unit tests
+        run: pytest tests/unit -v --tb=short
+
+  server-pg:
+    name: Vault server against Postgres
+    needs: detect
+    if: ${{ needs.detect.outputs.python == 'true' }}
+    # testcontainers needs a Docker daemon.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Install
+        run: uv pip install --system -e ".[dev]"
+
+      - name: Postgres tests (isolation and access matrices, contract refusals)
+        run: pytest tests/pg -v --tb=short
+
+  image:
+    name: Container image builds
+    needs: detect
+    if: ${{ needs.detect.outputs.image == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Built, never pushed: publishing is image.yaml's, on main and tags.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: prod
+          push: false
+
+  chart:
+    name: Helm chart
+    needs: detect
+    if: ${{ needs.detect.outputs.chart == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      # renovate: datasource=github-releases depName=helm/helm
+      HELM_VERSION: v4.3.3
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Lint and render the example values
+        run: |
+          set -o pipefail
+          helm lint charts/inkluse-vault -f charts/inkluse-vault/examples/values-example.yaml
+          helm template vault charts/inkluse-vault -f charts/inkluse-vault/examples/values-example.yaml > /dev/null
+
+      - name: Named values reach the vault's configuration
+        run: |
+          rendered=$(helm template vault charts/inkluse-vault \
+            -f charts/inkluse-vault/examples/values-example.yaml \
+            --set-json 'auth.operatorReaderSubjects=["reader-subject"]' \
+            --set-json 'auth.signInDays=30')
+          grep -A1 '^ *operator_reader_subjects:$' <<< "$rendered" | grep -- '- reader-subject' > /dev/null
+          grep -- '^ *sign_in_days: 30$' <<< "$rendered" > /dev/null
+
+      # Each guard must refuse; a render that passes means the guard is gone.
+      - name: Refuse what cannot run
+        run: |
+          chart=charts/inkluse-vault
+          example=$chart/examples/values-example.yaml
+          refused() { if helm template vault $chart "$@" > /dev/null 2>&1; then echo "rendered: $*"; exit 1; fi; }
+          refused
+          refused -f $example --set replicaCount=2
+          refused -f $example --set-json 'auth.audiences=[]'
+          refused -f $example --set vault.baseUrl=
+
+  refdecrypt:
+    name: Reference reader
+    needs: detect
+    if: ${{ needs.detect.outputs.refdecrypt == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/refdecrypt
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Install
+        run: uv pip install --system -e ".[dev]"
+
+      - name: Lint
+        run: ruff check . && ruff format --check .
+
+      - name: Type check
+        run: mypy src/ tests/
+
+      # Every vector in spec/vectors, read by an implementation that shares no
+      # code with the Rust core.
+      - name: Vectors
+        run: pytest -v --tb=short
+
+  swift-kit:
+    name: iPhone app package
+    needs: detect
+    if: ${{ needs.detect.outputs.swift-kit == 'true' }}
+    runs-on: ubuntu-latest
+    # The official image at an exact release, the one the package is built with locally: a patch
+    # release can ship a runtime defect another lacks, and a floating version hides which.
+    container: swift:6.2.4-noble
+    defaults:
+      run:
+        # A container job's `run:` is `sh` otherwise, which has no pipefail.
+        shell: bash
+        working-directory: apps/ios
+    steps:
+      - name: Install job tools
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates git python3 zstd
+        working-directory: /
+
+      - uses: actions/checkout@v7
+
+      # The workspace belongs to the runner's user and the container runs as root.
+      - name: Mark the workspace safe for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/cache@v6
+        with:
+          path: apps/ios/InkluseKit/.build
+          key: spm-swift-6.2.4-${{ hashFiles('apps/ios/InkluseKit/Package.swift') }}
+          restore-keys: spm-swift-6.2.4-
+
+      - name: Build and test InkluseKit
+        run: |
+          set -o pipefail
+          swift build --package-path InkluseKit --build-tests 2>&1 | tee /tmp/build.log
+          swift test --package-path InkluseKit --skip-build
+
+      # The only checks that reach the app target, which nothing here compiles.
+      - name: Syntax of the app target
+        run: ./Tooling/parse-swift.sh
+
+      - name: Swift 6 shapes only a Mac would reject
+        run: ./Tooling/swift6-lint.py
+
+      - name: Format
+        run: swift format lint --recursive --strict InkluseKit Inkluse
+
+      # The release lane refuses a signed app with debug code in it; this shows that check fails
+      # where it must.
+      - name: The release check can fail
+        run: python3 Tooling/check_app_selftest.py
+
+      - name: Surface compiler errors
+        if: failure()
+        run: grep -E "error:" /tmp/build.log | sort -u | head -40 || true
+
+  android:
+    name: Android app
+    needs: detect
+    if: ${{ needs.detect.outputs.android == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      # The app links the import library: its Kotlin bindings and the native library for phones
+      # (arm64-v8a) and the emulator (x86_64), built with the runner's preinstalled NDK.
+      - name: Build the import library for both ABIs
+        working-directory: .
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/mobile/build-android.sh
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Installs the SDK command-line tools and accepts the licences; Gradle fetches the platform
+      # and build-tools it needs on first use.
+      - uses: android-actions/setup-android@v4
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # The verify task runs every unit test of :app and compares each screenshot with the approved
+      # one in app/src/test/screenshots (`:app:recordRoborazziDebug` records them anew on purpose).
+      # The kit is checked against Android 8's API. A dependency download that fails is run again;
+      # any other failure ends the step at once.
+      - name: Lint, test, build
+        run: >
+          tooling/gradle-retry.sh ./gradlew --console=plain
+          ktlintCheck
+          :kit:test
+          :kit:animalsnifferMain
+          :app:verifyRoborazziDebug
+          :app:lintDebug
+          :app:assembleDebug
+
+      - name: The release check of the APK can fail
+        run: tooling/check-apk-selftest.sh
+
+      - name: The APK carries the import library for both ABIs
+        run: tooling/check-apk.sh app/build/outputs/apk/debug/app-debug.apk debug
+
+      - name: The app's third-party notices are current
+        run: python3 tooling/third_party_notices.py --check
+
+      # On a difference: the approved picture, the new one and what changed.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: android-screenshots
+          path: apps/android/app/build/outputs/roborazzi
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-reports
+          path: |
+            apps/android/**/build/reports
+            apps/android/**/build/test-results
+          retention-days: 5
+
+  bindings:
+    name: Phone library bindings
+    needs: detect
+    if: ${{ needs.detect.outputs.bindings == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The image the iPhone app package is built with.
+      # renovate: datasource=docker depName=swift
+      SWIFT_IMAGE: 6.2.4-noble
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build the library for this runner and generate the bindings
+        run: scripts/mobile/build-host.sh
+
+      # The phone library builds plain SQLite; SQLCipher and its OpenSSL are the computer's.
+      # It reads Signal's backup with crates/signal-backup alone; libsignal is a test oracle.
+      - name: No OpenSSL and no Signal code in the phone library
+        run: |
+          cargo tree --locked -p inkluse-mobile -e normal --target all --prefix none > /tmp/phone-tree
+          if grep -E '^(openssl(-sys|-src)?|libsignal[a-z-]*|signal-crypto) ' /tmp/phone-tree; then
+            echo "crates/mobile depends on OpenSSL or on Signal's code"
+            exit 1
+          fi
+          grep -qE '^inkluse-import ' /tmp/phone-tree
+
+      - name: Kotlin bindings on the JVM
+        working-directory: crates/mobile/kotlin
+        run: ./gradlew --console=plain test
+
+      - name: Swift bindings on Linux in Swift 6 mode
+        run: >
+          docker run --rm -v "$PWD:/w" -w /w/crates/mobile/swift "swift:$SWIFT_IMAGE"
+          bash -c 'L=/w/target/debug; LD_LIBRARY_PATH=$L swift test -Xlinker -L$L'
+
+  # The app on emulators: instrumented tests and the end-to-end walks, required like every job here.
+  android-e2e:
+    name: Android emulator
+    needs: detect
+    if: ${{ needs.detect.outputs.android == 'true' }}
+    uses: ./.github/workflows/android-e2e.yaml
+
+  # The iPhone app built and walked on a simulator, and the phone library's Swift tests on one:
+  # pull requests only, a push to main asks the same question again.
+  iphone:
+    name: iPhone app on the simulator
+    needs: detect
+    if: ${{ github.event_name == 'pull_request' && needs.detect.outputs.iphone == 'true' }}
+    uses: ./.github/workflows/mac.yaml
+    with:
+      run_app: true
+
+  phone-library-mac:
+    name: Phone library on a Mac
+    needs: detect
+    if: ${{ github.event_name == 'pull_request' && needs.detect.outputs.phone-library-mac == 'true' }}
+    uses: ./.github/workflows/mobile-mac.yaml
+
+  checks:
+    name: Workflows, release and docs
+    needs: detect
+    if: ${{ needs.detect.outputs.checks == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      # renovate: datasource=github-releases depName=rhysd/actionlint
+      ACTIONLINT_VERSION: v1.7.12
+      # renovate: datasource=pypi depName=pytest
+      PYTEST_VERSION: 9.2.0
+      # renovate: datasource=pypi depName=pyyaml
+      PYYAML_VERSION: 6.0.5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      # With the runner's shellcheck, which also reads every `run:` script.
+      - name: Workflows lint
+        run: |
+          set -o pipefail
+          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION#v}_linux_amd64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+
+      # The release's gate run as written, and every screen text docs/phone-apps.md quotes.
+      - name: Release workflow and phone-apps page
+        run: >
+          uv run --no-project --python 3.15
+          --with "pytest==$PYTEST_VERSION" --with "pyyaml==$PYYAML_VERSION"
+          pytest scripts/tests -v --tb=short
+
+      - name: Files vendored from libsignal are those of the commit their README names
+        if: ${{ needs.detect.outputs.vendored == 'true' }}
+        run: python3 scripts/vendor_libsignal.py --check
+
+  ci-ok:
+    name: CI ok
+    needs: [detect, rust, python, server-pg, image, chart, refdecrypt, swift-kit, android, bindings, android-e2e, iphone, phone-library-mac, checks]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any required job did not succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac

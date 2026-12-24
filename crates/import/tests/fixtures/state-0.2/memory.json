@@ -1,0 +1,15 @@
+{
+  "format": "inkluse-memory-1",
+  "owner_anchor": "a8721e05a0fe24f01e1bded933c4d797feacf7f7cad1fb75746f361ff608844f5e0a486869c1787b1fd7457ca686275993ede60aaec04c6fa5220b06d0427812",
+  "directory": {
+    "version": 1,
+    "body_hash": "nwCMUfKX22bPG9jwNy09wAXflkhxSZoAe_yXdRbPfPmvpQopWeBCwbqE1CBAGspiWqPzIYVqsPs1RT5liGlriyQ8cpSeC1iuH9CvXYzc-gHSLic4HaAl1SCPu4eStUuUve2OSzl1j43IBivorOcVmyKfqBXtrOLYTL6CuZZWaPk"
+  },
+  "seals": {
+    "3a1071fd66c1ad8adac7b580d41414db": [
+      1,
+      0,
+      137
+    ]
+  }
+}

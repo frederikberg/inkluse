@@ -1,0 +1,623 @@
+name: Release
+
+# One release from one tag `vX.Y.Z`: the vault image and its Helm chart, the `inkluse` command for
+# Linux, the Android APK, the iPhone app on TestFlight, and the GitHub Release with the changelog's
+# section for that version. The guard runs first and refuses a tag whose version does not stand
+# everywhere a version is kept.
+#
+# Order: every part is built while the end-to-end proof (e2e.yaml) runs; nothing reaches a tester
+# before the proof passed; the GitHub Release, the image's version and `latest` tags and the chart
+# are published only when every job before them succeeded, the chart last because the cluster
+# follows it.
+#
+# Dispatch, two ways:
+#   dry_run=true        build everything from the dispatched ref and publish nothing: no image or
+#                       chart push, no TestFlight upload, no GitHub Release. The guard reports a
+#                       version that disagrees as a warning instead of stopping. With
+#                       upload_ios=true the iPhone build is uploaded to TestFlight all the same and
+#                       given to the testers, so a changed iPhone pipeline is proven up to Apple's
+#                       answer before a tag.
+#   refresh_tag=vX.Y.Z  rebuild only the iPhone app from that existing tag under a new build number
+#                       and upload it, so an installed TestFlight build does not expire between
+#                       releases (it stops launching 90 days after upload).
+#
+# Secrets: the iPhone app's (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64,
+# IOS_BUILD_CERTIFICATE_BASE64, IOS_P12_PASSWORD, IOS_PROVISIONING_PROFILE_BASE64, IOS_TEAM_ID), the
+# Android signing ones android-release.yaml names, and Firebase's (android-distribute below).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build everything from this ref, publish nothing'
+        type: boolean
+        default: false
+      refresh_tag:
+        description: 'Existing release tag (vX.Y.Z) whose iPhone app is rebuilt and uploaded to TestFlight, nothing else'
+        type: string
+        default: ''
+      upload_ios:
+        description: 'With dry_run: upload the iPhone build to TestFlight all the same'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.refresh_tag }}
+  cancel-in-progress: false
+
+env:
+  # renovate: datasource=github-releases depName=helm/helm
+  HELM_VERSION: v4.3.3
+  IMAGE: ghcr.io/frederikberg/inkluse-vault
+
+jobs:
+  guard:
+    name: One version everywhere
+    runs-on: ubuntu-latest
+    outputs:
+      # publish (a tag), dry_run, or refresh
+      mode: ${{ steps.mode.outputs.mode }}
+      version: ${{ steps.versions.outputs.version }}
+      tag: ${{ steps.versions.outputs.tag }}
+    steps:
+      - name: Decide the mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REFRESH_TAG: ${{ inputs.refresh_tag }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            mode=publish
+          elif [ "$DRY_RUN" = true ] && [ -n "$REFRESH_TAG" ]; then
+            echo "::error::dry_run and refresh_tag exclude each other"; exit 1
+          elif [ "$DRY_RUN" = true ]; then
+            mode=dry_run
+          elif [ -n "$REFRESH_TAG" ]; then
+            mode=refresh
+          else
+            echo "::error::a dispatch needs dry_run=true or refresh_tag=vX.Y.Z"; exit 1
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "mode: $mode"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.refresh_tag }}
+
+      # A tag is checked against every place a version is kept; a refresh rebuilds a tag that
+      # passed this check when it was released; a dry run reports what a tag would be refused for.
+      - name: Versions agree
+        id: versions
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+          REF_NAME: ${{ github.ref_name }}
+          REFRESH_TAG: ${{ inputs.refresh_tag }}
+        run: |
+          python3 - << 'PY'
+          import os, re, sys, tomllib
+          from pathlib import Path
+
+          mode = os.environ["MODE"]
+          wanted = {"publish": os.environ["REF_NAME"], "refresh": os.environ["REFRESH_TAG"]}.get(mode)
+
+          def first(path: str, pattern: str) -> str | None:
+              """The first group of the first line of a file matching a pattern."""
+              file = Path(path)
+              if not file.exists():
+                  return None
+              found = re.search(pattern, file.read_text(), re.MULTILINE)
+              return found.group(1).strip().strip('"') if found else None
+
+          cargo = tomllib.loads(Path("Cargo.toml").read_text())
+          found = {
+              "Cargo.toml [workspace.package] version": cargo["workspace"]["package"]["version"],
+              "server/pyproject.toml version": tomllib.loads(Path("server/pyproject.toml").read_text())["project"]["version"],
+              "charts/inkluse-vault/Chart.yaml version": first("charts/inkluse-vault/Chart.yaml", r"^version:\s*(\S+)"),
+              "charts/inkluse-vault/Chart.yaml appVersion": first("charts/inkluse-vault/Chart.yaml", r"^appVersion:\s*(\S+)"),
+              "apps/android/gradle.properties appVersionName": first("apps/android/gradle.properties", r"^appVersionName=(.+)$"),
+              "apps/ios/Config/Version.xcconfig MARKETING_VERSION": first("apps/ios/Config/Version.xcconfig", r"^MARKETING_VERSION\s*=\s*(\S+)"),
+          }
+
+          if wanted is not None:
+              if not re.fullmatch(r"v\d+\.\d+\.\d+", wanted):
+                  sys.exit(f"::error::{wanted} is not a release tag vX.Y.Z")
+              version = wanted.removeprefix("v")
+          else:
+              version = found["Cargo.toml [workspace.package] version"]
+
+          problems = [f"{where} is {have or 'missing'}, not {version}" for where, have in found.items() if have != version]
+          changelog = Path("CHANGELOG.md").read_text()
+          section = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.MULTILINE | re.DOTALL)
+          notes = Path(os.environ["RUNNER_TEMP"], "notes.md")
+          if section is None or not section.group(1).strip():
+              problems.append(f"CHANGELOG.md has no section ## [{version}]")
+              notes.write_text(f"Inkluse {version}\n")
+          else:
+              notes.write_text(section.group(1).strip() + "\n")
+
+          level = "warning" if mode == "dry_run" else "error"
+          if mode != "refresh":
+              for problem in problems:
+                  print(f"::{level}::{problem}")
+              if problems and mode == "publish":
+                  sys.exit(1)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\ntag=v{version}\n")
+          print(f"version {version}" + ("" if problems else ", the same in every place"))
+          PY
+
+      - uses: actions/upload-artifact@v7
+        if: steps.mode.outputs.mode != 'refresh'
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+
+  # A tag pushes the image by its digest only; the release job gives it its version and `latest`.
+  image:
+    name: Vault image
+    needs: guard
+    if: needs.guard.outputs.mode != 'refresh'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      PUSH: ${{ needs.guard.outputs.mode == 'publish' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      # The build cache lives in the registry: an Actions cache written by one tag is not
+      # readable from the next. A dry run reads it and writes nothing.
+      - uses: docker/build-push-action@v7
+        id: build
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: prod
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.guard.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache,mode=max', env.IMAGE) || '' }}
+
+  # Packaged here, pushed by the release job.
+  chart:
+    name: Helm chart
+    needs: guard
+    if: needs.guard.outputs.mode != 'refresh'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Package
+        run: |
+          helm lint charts/inkluse-vault -f charts/inkluse-vault/examples/values-example.yaml
+          helm package charts/inkluse-vault --destination dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chart
+          path: dist/inkluse-vault-${{ needs.guard.outputs.version }}.tgz
+          if-no-files-found: error
+
+  binaries:
+    name: inkluse for Linux ${{ matrix.arch }}
+    needs: guard
+    if: needs.guard.outputs.mode != 'refresh'
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # The binary links the C library of the system it is built on, and runs only where that one
+    # is at least as new: Ubuntu 22.04's glibc 2.35 lets it run on Debian 12 (2.36), Ubuntu 22.04
+    # and anything newer.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCHIVE: inkluse-${{ needs.guard.outputs.version }}-linux-${{ matrix.arch }}
+      GLIBC_FLOOR: '2.35'
+    steps:
+      - name: Install build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y build-essential ca-certificates curl file git perl protobuf-compiler
+
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release --locked -p inkluse-cli
+
+      - name: The binary needs no newer glibc than the floor
+        run: |
+          set -o pipefail
+          needed=$(objdump -T target/release/inkluse | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "needs glibc $needed, floor $GLIBC_FLOOR"
+          [ "$(printf '%s\n%s\n' "$needed" "$GLIBC_FLOOR" | sort -V | tail -1)" = "$GLIBC_FLOOR" ] \
+            || { echo "::error::the binary needs glibc $needed, newer than $GLIBC_FLOOR"; exit 1; }
+
+      - name: Package
+        run: |
+          mkdir -p "dist/$ARCHIVE"
+          cp target/release/inkluse LICENSE crates/cli/THIRD-PARTY-NOTICES.txt "dist/$ARCHIVE/"
+          "dist/$ARCHIVE/inkluse" --version || "dist/$ARCHIVE/inkluse" --help > /dev/null
+          tar -C dist -czf "dist/$ARCHIVE.tar.gz" "$ARCHIVE"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.arch }}
+          path: dist/${{ env.ARCHIVE }}.tar.gz
+          if-no-files-found: error
+
+  android:
+    name: Android
+    needs: guard
+    if: needs.guard.outputs.mode != 'refresh'
+    uses: ./.github/workflows/android-release.yaml
+    with:
+      tag: ${{ needs.guard.outputs.tag }}
+      dry_run: ${{ needs.guard.outputs.mode == 'dry_run' }}
+    secrets:
+      ANDROID_RELEASE_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+      ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+
+  # The whole product on invented data, Android and iPhone walks included.
+  e2e:
+    name: End to end
+    needs: guard
+    if: needs.guard.outputs.mode != 'refresh'
+    uses: ./.github/workflows/e2e.yaml
+
+  # The unsigned compile and the bundle checks gate what is signed below. A refresh checks out
+  # the tag it rebuilds.
+  ios-compile:
+    name: iPhone app compiles
+    needs: guard
+    uses: ./.github/workflows/mac.yaml
+    with:
+      run_app: false
+      ref: ${{ inputs.refresh_tag }}
+
+  ios:
+    name: iPhone app, signed
+    needs: [guard, ios-compile]
+    runs-on: xcode-27
+    # The default would hold a scarce Mac runner for hours before failing.
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/ios
+    env:
+      # The marketing version is the release's; the build number is this workflow's run number,
+      # unique and increasing, which App Store Connect requires within one marketing version.
+      MARKETING_VERSION: ${{ needs.guard.outputs.version }}
+      CURRENT_PROJECT_VERSION: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.refresh_tag }}
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.1'
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: apps/ios
+          bundler-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+
+      # The archive links crates/mobile/swift, whose C side and generated Swift come from here.
+      - name: Build the phone library
+        working-directory: .
+        run: |
+          set -o pipefail
+          scripts/mobile/build-xcframework.sh 2>&1 | grep -vE '^\s+(Compiling|Downloaded|Downloading) '
+
+      # Archives the Release configuration, which also catches what only a release build rejects.
+      - name: Build and sign
+        run: bundle exec fastlane build
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          IOS_BUILD_CERTIFICATE_BASE64: ${{ secrets.IOS_BUILD_CERTIFICATE_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+
+      # The import library inside the signed app, no debug code, a build date, and the
+      # entitlements Apple will see.
+      - name: The signed app links the library and carries only what is meant
+        run: |
+          set -o pipefail
+          ipa=$(find build -maxdepth 1 -name '*.ipa' | head -1)
+          rm -rf /tmp/ipa && mkdir /tmp/ipa && unzip -q "$ipa" -d /tmp/ipa
+          app=$(find /tmp/ipa/Payload -maxdepth 1 -name '*.app' | head -1)
+          binary="$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
+          grep -qa 'inkluse-read-key-1' "$binary" || { echo '::error::the import library is not linked into the app'; exit 1; }
+          [ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" = false ] \
+            || { echo '::error::the export compliance answer is missing from the bundle'; exit 1; }
+          python3 Tooling/check_app.py "$app"
+          codesign -d --entitlements - --xml "$app" > /tmp/entitlements.plist
+          plutil -p /tmp/entitlements.plist
+          python3 - << 'PY'
+          import plistlib, sys
+          with open("/tmp/entitlements.plist", "rb") as f:
+              found = plistlib.load(f)
+          allowed = {"keychain-access-groups", "application-identifier", "com.apple.developer.team-identifier",
+                     "get-task-allow", "beta-reports-active"}
+          extra = sorted(set(found) - allowed)
+          if extra:
+              sys.exit(f"::error::entitlements not meant for this app: {extra}")
+          if found.get("get-task-allow"):
+              sys.exit("::error::a distribution build must not allow a debugger to attach")
+          print(f"entitlements: {sorted(found)}")
+          PY
+
+      - name: Upload to TestFlight
+        if: needs.guard.outputs.mode != 'dry_run' || inputs.upload_ios
+        run: bundle exec fastlane upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          IOS_BUILD_CERTIFICATE_BASE64: ${{ secrets.IOS_BUILD_CERTIFICATE_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          TESTFLIGHT_CHANGELOG: Inkluse ${{ needs.guard.outputs.version }}
+
+      # The symbols that make a crash report readable; the .ipa is of no use outside TestFlight.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-dsym
+          path: apps/ios/build/*.dSYM.zip
+          if-no-files-found: warn
+
+  # Uploading is not distributing: a processed build attached to no group is installable by
+  # nobody. Attaching it is authenticated HTTPS, and the wait for Apple's processing belongs on
+  # an Ubuntu runner, not a Mac. A release attaches it only after the end-to-end proof passed; a
+  # refresh rebuilds a tag that passed it when it was released.
+  ios-distribute:
+    name: iPhone app to testers
+    needs: [guard, ios, e2e]
+    if: >-
+      ${{ !cancelled() && needs.ios.result == 'success'
+      && (needs.guard.outputs.mode == 'refresh'
+      || (needs.e2e.result == 'success' && (needs.guard.outputs.mode == 'publish' || inputs.upload_ios))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.refresh_tag }}
+
+      - run: pip install --quiet 'pyjwt[crypto]'
+
+      - name: Attach the build to the beta groups
+        run: python3 apps/ios/Tooling/distribute-build.py "${{ github.run_number }}"
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+
+  # The signed APK to the Firebase App Distribution testers, after the end-to-end proof passed:
+  #   secret FIREBASE_SERVICE_ACCOUNT_JSON  optional: a service account with Firebase App Distribution Admin
+  #   variable FIREBASE_ANDROID_APP_ID      the Firebase app id of com.frederikberg.inkluse
+  #   variable FIREBASE_TESTER_GROUPS       the tester groups' aliases, comma-separated
+  android-distribute:
+    name: Android app to testers
+    needs: [guard, android, e2e]
+    if: needs.guard.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TAG: ${{ needs.guard.outputs.tag }}
+      HAS_FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' }}
+      # renovate: datasource=npm depName=firebase-tools
+      FIREBASE_TOOLS_VERSION: 15.37.0
+    steps:
+      - uses: actions/download-artifact@v8
+        if: env.HAS_FIREBASE_SERVICE_ACCOUNT == 'true'
+        with:
+          name: android-apk
+          path: ${{ runner.temp }}/apk
+
+      - name: Deliver to Firebase App Distribution
+        if: env.HAS_FIREBASE_SERVICE_ACCOUNT == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID }}
+          TESTER_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS }}
+        run: |
+          : "${FIREBASE_APP_ID:?FIREBASE_SERVICE_ACCOUNT_JSON is set but FIREBASE_ANDROID_APP_ID is not}"
+          : "${TESTER_GROUPS:?FIREBASE_TESTER_GROUPS is not set}"
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json" \
+            npx --yes "firebase-tools@$FIREBASE_TOOLS_VERSION" appdistribution:distribute \
+            "$RUNNER_TEMP/apk/inkluse-android-$TAG.apk" \
+            --app "$FIREBASE_APP_ID" \
+            --groups "$TESTER_GROUPS" \
+            --release-notes "Inkluse for Android $TAG"
+
+      - name: Firebase App Distribution is not set up
+        if: env.HAS_FIREBASE_SERVICE_ACCOUNT != 'true'
+        run: echo "::notice::FIREBASE_SERVICE_ACCOUNT_JSON is not set; the build was not delivered to Firebase App Distribution"
+
+      - name: Remove the credentials
+        if: always()
+        run: find "$RUNNER_TEMP" -maxdepth 1 -name firebase-service-account.json -delete
+
+  # Publishes only when every job above succeeded. `needs` lists every job of this workflow: a job
+  # that was skipped because one it waits for failed, or cancelled at its timeout, stops the
+  # release like a failure. In a dry run the deliveries to testers are skipped by design.
+  release:
+    name: GitHub Release
+    needs: [guard, image, chart, binaries, android, e2e, ios-compile, ios, ios-distribute, android-distribute]
+    if: ${{ !cancelled() && needs.guard.outputs.mode != 'refresh' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.guard.outputs.tag }}
+      VERSION: ${{ needs.guard.outputs.version }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - name: Every part succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          MAY_SKIP: ${{ needs.guard.outputs.mode == 'dry_run' && (inputs.upload_ios && 'android-distribute' || 'android-distribute ios-distribute') || '' }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          failed=$(jq -r --arg may_skip " $MAY_SKIP " '
+            to_entries[]
+            | select(.value.result != "success")
+            | select(.value.result != "skipped" or (.key as $job | $may_skip | contains(" " + $job + " ") | not))
+            | .key' <<< "$NEEDS")
+          if [ -n "$failed" ]; then
+            echo "::error::nothing is published: ${failed//$'\n'/ } did not succeed"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: artifacts
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-apk
+          path: artifacts
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: artifacts/release-notes
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: chart
+          path: artifacts/chart
+
+      # The iPhone app's debug symbols stay a workflow artifact.
+      - name: Assets and checksums
+        run: |
+          mkdir dist
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.apk' \) -exec mv {} dist/ \;
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      # `gh attestation verify <file> --repo <owner>/<repo>` checks that a file was built here.
+      - uses: actions/attest@v4
+        if: needs.guard.outputs.mode == 'publish'
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.apk
+
+      - uses: docker/login-action@v4
+        if: needs.guard.outputs.mode == 'publish'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v4
+        if: needs.guard.outputs.mode == 'publish'
+
+      - name: Image version tag
+        if: needs.guard.outputs.mode == 'publish'
+        run: docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+
+      - uses: actions/attest@v4
+        if: needs.guard.outputs.mode == 'publish'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # A run started again after a later step failed finds the release and replaces its assets.
+      - name: GitHub Release
+        if: needs.guard.outputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/*
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Inkluse $VERSION" --notes-file artifacts/release-notes/notes.md dist/*
+          fi
+
+      - name: Image latest tag
+        if: needs.guard.outputs.mode == 'publish'
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+
+      - uses: azure/setup-helm@v5
+        if: needs.guard.outputs.mode == 'publish'
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      # Last: the cluster's HelmRelease follows this chart version.
+      - name: Chart
+        if: needs.guard.outputs.mode == 'publish'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHART_REGISTRY: oci://ghcr.io/frederikberg/charts
+        run: |
+          echo "$TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "artifacts/chart/inkluse-vault-$VERSION.tgz" "$CHART_REGISTRY"
+
+      - name: What a release would publish
+        if: needs.guard.outputs.mode == 'dry_run'
+        run: |
+          {
+            echo "## Dry run: Inkluse $VERSION, nothing published"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo
+            cat artifacts/release-notes/notes.md
+          } >> "$GITHUB_STEP_SUMMARY"

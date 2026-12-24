@@ -1,0 +1,141 @@
+require "base64"
+require "tmpdir"
+
+default_platform(:ios)
+
+# One set of lanes for any Mac and for CI, so a local release and a CI release cannot drift apart.
+# Run from apps/ios: `bundle exec fastlane build`, then `bundle exec fastlane upload`.
+
+SCHEME     = "Inkluse"
+OUTPUT_DIR = "build"
+
+# Bundle id -> provisioning profile name, the one the project file's Release configuration names.
+# The profile is signed against the account's existing distribution certificate; Apple caps
+# certificates per account, not per bundle id.
+PROFILE_NAMES = {
+  "com.frederikberg.inkluse" => "Inkluse App Store",
+}
+
+# The bundle id lives in the Appfile; fastlane reads it from there. Repeating it as a constant
+# would be a second source of truth for the same value.
+APP_IDENTIFIER = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+
+# Marketing version is injected by CI from the git tag. A local build with none set is "dev",
+# which is deliberately not a valid version so it can never be mistaken for a release.
+def ipa_name
+  "inkluse-#{ENV.fetch('MARKETING_VERSION', 'dev')}.ipa"
+end
+
+# The versions only when CI set them, so a local build falls through to Config/Version.xcconfig.
+def version_xcargs
+  args = []
+  args << "MARKETING_VERSION=#{ENV['MARKETING_VERSION']}" unless ENV['MARKETING_VERSION'].to_s.empty?
+  unless ENV['CURRENT_PROJECT_VERSION'].to_s.empty?
+    args << "CURRENT_PROJECT_VERSION=#{ENV['CURRENT_PROJECT_VERSION']}"
+  end
+  # Read by the app to warn before a test build expires (Config/Version.xcconfig).
+  args << "INKLUSE_BUILD_DATE=#{Time.now.to_i}"
+  args.join(" ")
+end
+
+# Signing uses an identity minted once and stored as secrets, never one created per build.
+#
+# A signing certificate's private key is generated locally and can never be downloaded from
+# Apple. So any build machine that does not already hold the key must create a NEW certificate —
+# and Apple caps distribution certificates per account. A fresh CI runner every build therefore
+# burns through that cap in a few runs and then fails permanently until one is revoked by hand.
+#
+# Owning the key removes the whole failure mode: CI imports it and never calls Apple's
+# certificate endpoints.
+#
+# The key and certificate both expire two years from issue and need minting again after that.
+def asc_key
+  app_store_connect_api_key(
+    key_id:      ENV.fetch("ASC_KEY_ID"),
+    issuer_id:   ENV.fetch("ASC_ISSUER_ID"),
+    key_content: ENV.fetch("ASC_KEY_P8_BASE64"),
+    is_key_content_base64: true,
+    in_house:    false
+  )
+end
+
+# Decoded here rather than in the workflow so `fastlane build` behaves the same on any Mac and in
+# CI.
+def decode_secret(var, filename)
+  path = File.join(Dir.tmpdir, filename)
+  File.binwrite(path, Base64.decode64(ENV.fetch(var)))
+  path
+end
+
+platform :ios do
+  desc "Run the test suite"
+  lane :test do
+    # The tests live in the InkluseKit package, not in an Xcode test target, so this runs SwiftPM.
+    # `run_tests` on the Inkluse scheme would report success having run nothing: it has no
+    # testables.
+    sh("swift test --package-path ../InkluseKit")
+  end
+
+  desc "Archive and sign a release build"
+  lane :build do
+    # On CI this creates a throwaway keychain and unlocks it; locally it is a no-op.
+    setup_ci
+
+    import_certificate(
+      certificate_path: decode_secret("IOS_BUILD_CERTIFICATE_BASE64", "distribution.p12"),
+      certificate_password: ENV.fetch("IOS_P12_PASSWORD"),
+      keychain_name: ENV.fetch("MATCH_KEYCHAIN_NAME", "fastlane_tmp_keychain"),
+      keychain_password: ENV.fetch("MATCH_KEYCHAIN_PASSWORD", "")
+    )
+
+    install_provisioning_profile(
+      path: decode_secret("IOS_PROVISIONING_PROFILE_BASE64", "profile.mobileprovision")
+    )
+
+    build_app(
+      scheme: SCHEME,
+      output_directory: OUTPUT_DIR,
+      output_name: ipa_name,
+      export_method: "app-store",
+      # Manual signing, because the identity is supplied rather than discovered. Automatic
+      # signing here would ask Apple for a certificate and reintroduce exactly the cap problem
+      # the stored identity exists to avoid.
+      export_options: {
+        signingStyle: "manual",
+        teamID: ENV.fetch("IOS_TEAM_ID"),
+        provisioningProfiles: PROFILE_NAMES
+      },
+      # The git tag is the single source of truth for the marketing version; the build number is
+      # the CI run number. Overriding on the command line keeps the checked-in project file
+      # untouched, which `agvtool` would not.
+      #
+      # Passed ONLY when CI actually set them. Passing them unconditionally with defaults would
+      # override Config/Version.xcconfig on every local build too, making that file dead while
+      # appearing to be the source of the values — a second default silently shadowing the first.
+      xcargs: version_xcargs
+    )
+  end
+
+  desc "Upload the built ipa to TestFlight"
+  lane :upload do
+    upload_to_testflight(
+      api_key: asc_key,
+      app_identifier: APP_IDENTIFIER,
+      # build and upload are separate fastlane processes in CI, so SharedValues is empty here
+      # and the default would glob the repo root for an ipa that lives in build/.
+      ipa: File.join(OUTPUT_DIR, ipa_name),
+      # Without this the job idles 10-30 minutes on a macOS runner while Apple processes the build;
+      # Tooling/distribute-build.py waits for that on a Linux runner instead.
+      skip_waiting_for_build_processing: true,
+      distribute_external: false,
+      changelog: ENV.fetch("TESTFLIGHT_CHANGELOG", "Automated build from CI.")
+    )
+  end
+
+  desc "Test, build and upload — the whole release, for local use"
+  lane :beta do
+    test
+    build
+    upload
+  end
+end

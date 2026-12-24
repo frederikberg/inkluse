@@ -1,0 +1,35 @@
+[package]
+name = "inkluse-signal-backup"
+description = "Reads the backup folder Signal writes on the device: keys, metadata, the main file's frames, the attachment files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The writer half (`write`): builds a synthetic folder the way Signal writes
+# one, for tests and fixtures. No application enables it.
+writer = []
+
+[dependencies]
+aes.workspace = true
+cbc.workspace = true
+flate2.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+futures.workspace = true
+inkluse-signal-backup = { path = ".", features = ["writer"] }
+libsignal-account-keys.workspace = true
+libsignal-core.workspace = true
+libsignal-message-backup.workspace = true
+signal-crypto.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

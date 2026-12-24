@@ -1,0 +1,39 @@
+[package]
+name = "inkluse-import"
+description = "One import run: Signal's on-device backup folder into sealed records and blobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+chacha20poly1305.workspace = true
+inkluse-client = { path = "../client" }
+inkluse-core = { path = "../core" }
+inkluse-model = { path = "../model" }
+# The phone builds plain SQLite and the index profile only: no SQLCipher and
+# no OpenSSL through this crate.
+inkluse-replica = { path = "../replica", default-features = false }
+inkluse-signal-backup = { path = "../signal-backup" }
+prost.workspace = true
+prost-reflect.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_json5.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+inkluse-client = { path = "../client", features = ["mock-vault"] }
+inkluse-fixtures = { path = "../../tools/fixtures", features = ["signal-folder"] }
+# The full profile, for the test that both profiles decide alike.
+inkluse-replica = { path = "../replica", features = ["sqlcipher"] }
+inkluse-signal-backup = { path = "../signal-backup", features = ["writer"] }
+# Holds the index's write lock from the test, as a process ended before its
+# index write would leave it.
+rusqlite.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

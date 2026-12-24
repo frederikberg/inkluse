@@ -1,0 +1,107 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "timezone": "Europe/Berlin",
+  "schedule": [
+    "* * * * 6"
+  ],
+  "prConcurrentLimit": 0,
+  "prHourlyLimit": 0,
+  "branchConcurrentLimit": 0,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "security"
+    ]
+  },
+  "osvVulnerabilityAlerts": true,
+  "labels": [
+    "dependencies",
+    "renovate"
+  ],
+  "packageRules": [
+    {
+      "description": "Patch updates: no delay",
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "automerge": false,
+      "minimumReleaseAge": "0 days"
+    },
+    {
+      "description": "Minor updates: 14-day stability window",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "automerge": false,
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Major updates: 30-day stability window",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "minimumReleaseAge": "30 days"
+    },
+    {
+      "description": "libsignal: the crates' git tag in Cargo.toml and the tag and commit the vendored files were copied at move in one pull request",
+      "matchPackageNames": [
+        "signalapp/libsignal"
+      ],
+      "groupName": "libsignal"
+    },
+    {
+      "description": "The Linux binaries are built on Ubuntu 22.04 for its glibc, which sets the oldest system they run on: chosen, not followed",
+      "matchFileNames": [
+        ".github/workflows/release.yaml"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchDepNames": [
+        "ubuntu"
+      ],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tools pinned in workflow env blocks behind a renovate annotation",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+?)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Z_]+:\\s*['\"]?(?<currentValue>[^'\"\\s]+)"
+      ],
+      "datasourceTemplate": "{{{datasource}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Container images pinned in Python test constants behind a renovate annotation",
+      "managerFilePatterns": [
+        "/^server/tests/.+\\.py$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+?)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Z_]+\\s*=\\s*\"[^\":]+:(?<currentValue>[^\"\\s]+)\""
+      ],
+      "datasourceTemplate": "{{{datasource}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "The libsignal tag and commit the files in crates/model/libsignal were copied at",
+      "managerFilePatterns": [
+        "/^crates/model/libsignal/README\\.md$/"
+      ],
+      "matchStrings": [
+        "at tag `(?<currentValue>v[0-9.]+)`, commit\\s+`(?<currentDigest>[0-9a-f]{40})`"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "signalapp/libsignal"
+    }
+  ]
+}

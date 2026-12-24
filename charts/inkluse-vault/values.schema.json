@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["replicaCount", "vault", "auth", "database"],
+  "properties": {
+    "replicaCount": {"const": 1},
+    "vault": {
+      "type": "object",
+      "required": ["baseUrl"],
+      "properties": {"baseUrl": {"type": "string"}}
+    },
+    "auth": {
+      "type": "object",
+      "required": ["issuer", "jwksUrl", "audiences"],
+      "properties": {
+        "issuer": {"type": "string"},
+        "jwksUrl": {"type": "string"},
+        "audiences": {"type": "array", "items": {"type": "string"}},
+        "operatorSubjects": {"type": "array", "items": {"type": "string"}},
+        "operatorReaderSubjects": {"type": "array", "items": {"type": "string"}},
+        "signInDays": {"type": ["integer", "null"], "minimum": 1}
+      }
+    },
+    "database": {
+      "type": "object",
+      "required": ["existingSecret", "urlKey"],
+      "properties": {"existingSecret": {"type": "string"}, "urlKey": {"type": "string"}}
+    },
+    "config": {"type": "object"}
+  }
+}

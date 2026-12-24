@@ -1,0 +1,73 @@
+// The import's settings: the one source of every default of an import run.
+// The phone apps bundle this file; `inkluse import` reads it as well. Every
+// value is required.
+{
+  // Reading Signal's backup: what one pass over a snapshot's `main` may take
+  // in memory, checked before it is taken. A longer frame, or a longer file
+  // once decompressed, is refused.
+  frame_bytes: 16777216,
+  decompressed_bytes: 17179869184,
+
+  // Record bytes after which the writer closes a batch and uploads it: what
+  // an interrupted run sends again at most. Must stay below the vault's
+  // limits.max_batch_bytes.
+  batch_bytes: 8388608,
+
+  // Records asked of the vault per request while the index learns what
+  // other devices and the owner wrote.
+  sync_page_size: 500,
+
+  // The breaker: a run in which more than this percent of the known
+  // messages would get a new observation stops before writing, and uploads
+  // only `breaker_sample` of those observations, for a person to look at.
+  breaker_percent: 5,
+  breaker_sample: 20,
+
+  // Frames of Signal's backup the reader refuses (a reference it cannot
+  // resolve, a message the types cannot decode) are never archived. An
+  // import in which more than this percent of the snapshot's frames are
+  // refused stops before writing; below it, the run archives the rest and
+  // says how many it left out. A check stops at the first refused frame.
+  refused_percent: 1,
+
+  // Runs on a budget that end without getting any further, in a row, after
+  // which the status asks for a run while the app is open.
+  budget_stalls: 2,
+
+  // Seconds of a run's budget kept back for its closing seal, which signs
+  // with two hash-based signatures.
+  seal_reserve_seconds: 30,
+
+  // One request to the vault, at most, when the run has no budget.
+  request_timeout_seconds: 300,
+
+  // While a run has a budget: seconds to connect, to send one request (a
+  // chunk of 1 MiB at the slowest uplink it must survive), and to receive
+  // an answer. A request past them fails, and the run closes in time.
+  budget_connect_seconds: 5,
+  budget_send_seconds: 20,
+  budget_receive_seconds: 10,
+
+  // The judge of the two clocks: a clock older than the first is a warning,
+  // older than the second an alarm, and the notification "Signal has not
+  // written a backup" or "Inkluse has not archived" is due at the second. A
+  // checkpoint further ahead of the phone's clock than the skew is
+  // unverified.
+  warning_hours: 48,
+  alarm_hours: 72,
+  skew_minutes: 10,
+
+  // A notification that stands (a stale clock, a state only the person can
+  // end) is due again this long after its last time, for as long as it
+  // stands.
+  notify_repeat_hours: 72,
+
+  // A setup left before Start import is reminded of this long after its
+  // newest step, and then as often as above, until Start import.
+  setup_reminder_hours: 24,
+
+  // A cancel that comes while no run is in progress ends a run that starts
+  // within this many seconds of it (the app asked to stop a run it was about
+  // to start), and no later one.
+  cancel_hold_seconds: 10,
+}

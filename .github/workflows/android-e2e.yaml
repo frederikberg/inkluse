@@ -1,0 +1,171 @@
+name: Android emulator
+
+# The Android app on an emulator. The instrumented tests: the Keystore-sealed store, the
+# document-tree source against the debug build's documents provider, and the fixture walk on the
+# fake engine. The end-to-end walk (apps/android/tooling/emulator_e2e.py), for both profiles of
+# Signal's folder on the current API level and the standard one on the app's minimum: the fake engine's states a vault cannot produce, then the import library against
+# the mock vault of crates/mobile/examples/fixture-vault.rs. Screenshots of every state are kept.
+# Called by ci.yaml for changes the Android app depends on, so its result gates `CI ok`; runnable
+# by hand too.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  API_LEVEL: 36
+
+jobs:
+  native:
+    name: Import library for the emulator and the host fixture
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      # The emulator is x86_64; the runner's preinstalled NDK builds for it.
+      - name: Build the library and its Kotlin bindings
+        run: ANDROID_ABIS=x86_64 ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/mobile/build-android.sh
+
+      - name: Build the host fixture (Signal's folder and the mock vault)
+        run: cargo build --locked -p inkluse-mobile --example fixture-vault
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-native
+          path: |
+            crates/mobile/kotlin/generated
+            crates/mobile/kotlin/jniLibs
+            target/debug/examples/fixture-vault
+          if-no-files-found: error
+          retention-days: 1
+
+  instrumented:
+    name: Instrumented tests
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-native
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Hardware acceleration for the emulator on a hosted runner.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Built before the emulator starts, so its boot does not compete with the compiler.
+      - name: Build the app and its tests
+        run: tooling/gradle-retry.sh ./gradlew --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-metrics
+          working-directory: apps/android
+          script: ./gradlew --console=plain :app:connectedDebugAndroidTest
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: android-instrumented-reports
+          path: |
+            apps/android/app/build/reports/androidTests
+            apps/android/app/build/outputs/androidTest-results
+          if-no-files-found: ignore
+          retention-days: 5
+
+  walk:
+    name: End-to-end walk (${{ matrix.profile }} profile, API ${{ matrix.api }} ${{ matrix.flags }})
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      # The app's minimum API level as well as the current one.
+      matrix:
+        include:
+          - { profile: standard, api: 36 }
+          - { profile: large, api: 36 }
+          - { profile: standard, api: 26 }
+          # The first import interrupted in its own media phase, as on API 26.
+          - { profile: standard, api: 36, flags: --no-metered }
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-native
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the app
+        run: |
+          chmod +x ../../target/debug/examples/fixture-vault
+          tooling/gradle-retry.sh ./gradlew --console=plain :app:assembleDebug
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-metrics
+          working-directory: apps/android
+          script: >
+            python3 tooling/emulator_e2e.py
+            --fixture-vault ../../target/debug/examples/fixture-vault
+            --apk app/build/outputs/apk/debug/app-debug.apk
+            --out build/e2e
+            ${{ matrix.profile == 'large' && '--large' || '' }} ${{ matrix.flags }}
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: android-e2e-${{ matrix.profile }}-api${{ matrix.api }}${{ matrix.flags }}
+          path: apps/android/build/e2e
+          if-no-files-found: ignore
+          retention-days: 7

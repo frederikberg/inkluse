@@ -1,0 +1,295 @@
+name: Mac
+
+# What needs Apple hardware for the iPhone app: building the phone library into its xcframework,
+# compiling the app target on it, and walking the app in a simulator, with screenshots and the
+# walk's measurements as artifacts. The walks play the fake engine's scripts, and one runs the
+# import library itself against the mock vault of crates/mobile/examples/fixture-vault.rs.
+# `apps/ios/Tooling/sim/` holds the simulator lane, so the same scripts run on any Mac.
+#
+# CI calls it for a pull request touching the app or the library it will link, inside the gate
+# `CI ok`; a dispatch asks one question (`-f only=<walks>`, `-f script=<probe>`). The release
+# workflow calls it with `run_app: false`, so the compile and the bundle checks gate an upload.
+on:
+  workflow_call:
+    inputs:
+      run_app:
+        type: boolean
+        default: false
+      # Checked out instead of the calling ref when set (a release refresh rebuilds an old tag).
+      ref:
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      run_app:
+        description: 'Boot a simulator and walk the app (skip for a compile-only check)'
+        type: boolean
+        default: true
+      configuration:
+        description: 'Build configuration'
+        type: choice
+        options: [Debug, Release]
+        default: Debug
+      appearance:
+        description: 'Simulator appearance'
+        type: choice
+        options: [light, dark]
+        default: light
+      only:
+        description: 'Comma-separated walks of apps/ios/Tooling/sim/walk.py; empty runs all, none only the plain launch'
+        type: string
+        default: ''
+      script:
+        description: 'Repository path of a probe sourced after the walks'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}-${{ inputs.ref }}-${{ inputs.run_app }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/ios
+
+jobs:
+  app:
+    name: iPhone app
+    runs-on: xcode-27
+    # Two release builds of the library, a host build of the mock vault, the app, and the walks.
+    timeout-minutes: 100
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.1'
+
+      # A pull request has no inputs: it walks the app. A call from the release workflow says
+      # `run_app: false`; a dispatch says what it was asked.
+      - name: Decide what runs
+        id: mode
+        env:
+          RUN_APP: ${{ inputs.run_app }}
+          CONFIGURATION: ${{ inputs.configuration }}
+        run: |
+          echo "run_app=${RUN_APP:-true}" >> "$GITHUB_OUTPUT"
+          echo "configuration=${CONFIGURATION:-Debug}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v6
+        id: xcode-cache
+        with:
+          path: |
+            apps/ios/build/dd/SourcePackages
+            apps/ios/build/dd/CompilationCache.noindex
+          key: xcode-${{ runner.os }}-${{ hashFiles('apps/ios/InkluseKit/Package.swift', 'apps/ios/Inkluse.xcodeproj/project.pbxproj') }}-${{ github.run_id }}
+          restore-keys: |
+            xcode-${{ runner.os }}-${{ hashFiles('apps/ios/InkluseKit/Package.swift', 'apps/ios/Inkluse.xcodeproj/project.pbxproj') }}-
+            xcode-${{ runner.os }}-
+
+      # A boot is minutes of waiting, not of work, so it overlaps the build.
+      - name: Start a simulator
+        id: sim
+        if: steps.mode.outputs.run_app == 'true'
+        run: echo "udid=$(Tooling/sim/boot.sh start)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+
+      - uses: actions/cache/restore@v6
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-mac-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-mac-${{ hashFiles('Cargo.lock') }}-
+            cargo-mac-
+
+      # The app links crates/mobile/swift, whose C side and generated Swift come from here.
+      - name: Build the phone library
+        working-directory: .
+        run: |
+          set -o pipefail
+          scripts/mobile/build-xcframework.sh 2>&1 | tee /tmp/rust.log | grep -vE '^\s+(Compiling|Downloaded|Downloading) '
+
+      # The walk of the import library runs this on the Mac beside the simulator.
+      - name: Build the mock vault
+        if: steps.mode.outputs.run_app == 'true' && steps.mode.outputs.configuration == 'Debug'
+        working-directory: .
+        run: |
+          set -o pipefail
+          cargo build --locked -p inkluse-mobile --example fixture-vault 2>&1 | tee -a /tmp/rust.log \
+            | grep -vE '^\s+(Compiling|Downloaded|Downloading) '
+
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+      # Signed to run locally, with the simulator's entitlements: an unsigned simulator app has no
+      # Keychain, and the walks use the Keychain store the phone uses. The build date makes the
+      # test-build warning due, as the release lane does.
+      - name: Build the app
+        run: |
+          set -o pipefail
+          xcodebuild -project Inkluse.xcodeproj -scheme Inkluse \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration "${{ steps.mode.outputs.configuration }}" -derivedDataPath build/dd \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            CODE_SIGN_ENTITLEMENTS=Config/Simulator.entitlements \
+            INKLUSE_BUILD_DATE="$(date +%s)" build 2>&1 | tee /tmp/build.log | tail -20
+
+      # Saved right after the build, so a red walk keeps what the build produced.
+      - uses: actions/cache/save@v6
+        with:
+          path: |
+            apps/ios/build/dd/SourcePackages
+            apps/ios/build/dd/CompilationCache.noindex
+          key: ${{ steps.xcode-cache.outputs.cache-primary-key }}
+
+      - name: Surface compiler errors
+        if: failure()
+        run: grep -hE "error(:|\[)" /tmp/rust.log /tmp/build.log 2>/dev/null | sort -u | head -60 || echo "no compiler errors in the log"
+
+      # Each of these fails only on a device, or only at upload, when it is missing: a background
+      # mode or permitted task id (the system never runs the task), the Files keys (the folder
+      # never appears in Signal's picker), the Face ID text (a crash on first use), the icon and
+      # the encryption answer (refused or stuck at upload). The built bundle is the only place to
+      # see whether the generated keys and Config/Info.plist both arrived.
+      - name: The built bundle declares what it needs
+        run: |
+          set -o pipefail
+          app=$(find build/dd/Build/Products -name '*.app' -maxdepth 3 | head -1)
+          [ -n "$app" ] || { echo '::error::build produced no .app'; exit 1; }
+          plist="$app/Info.plist"
+          plutil -p "$plist" > /tmp/built-info.txt
+          fail=0
+          value() { plutil -extract "$1" raw "$plist" 2>/dev/null || echo ""; }
+          expect() {
+            [ "$(value "$1")" = "$2" ] || { echo "::error::$1 is '$(value "$1")', not '$2'"; fail=1; }
+          }
+          present() {
+            grep -q "\"$1\"" /tmp/built-info.txt || { echo "::error::$1 is missing"; fail=1; }
+          }
+          expect CFBundleIdentifier com.frederikberg.inkluse
+          expect MinimumOSVersion 26.0
+          expect ITSAppUsesNonExemptEncryption false
+          expect UIFileSharingEnabled true
+          expect LSSupportsOpeningDocumentsInPlace true
+          expect UIBackgroundModes.0 processing
+          expect BGTaskSchedulerPermittedIdentifiers.0 com.frederikberg.inkluse.nightly
+          expect BGTaskSchedulerPermittedIdentifiers.1 'com.frederikberg.inkluse.import.*'
+          present CFBundleIconName
+          present NSFaceIDUsageDescription
+          present InkluseBuildDate
+          if [ "$fail" -ne 0 ]; then cat /tmp/built-info.txt; exit 1; fi
+          echo 'the built bundle declares everything it needs'
+
+      # The import library is linked into the app's code (a text form only it writes), and the
+      # entitlements are the ones meant: none that the profile would refuse, no data protection
+      # class stricter than until-first-unlock (the nightly run reads on a locked phone). A Debug
+      # build keeps its code in <name>.debug.dylib beside a stub executable.
+      - name: The built app links the library and carries only the entitlements meant
+        run: |
+          set -o pipefail
+          app=$(find build/dd/Build/Products -name '*.app' -maxdepth 3 | head -1)
+          executable=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+          linked=$(grep -la 'inkluse-read-key-1' "$app/$executable" "$app/$executable.debug.dylib" 2>/dev/null || true)
+          [ -n "$linked" ] || { echo '::error::the import library is not linked into the app'; ls -la "$app"; exit 1; }
+          echo "the import library is linked into ${linked#"$app/"}"
+          codesign -d --entitlements - --xml "$app" > /tmp/entitlements.plist 2>/dev/null || true
+          plutil -p /tmp/entitlements.plist || echo 'no entitlements'
+          python3 - << 'PY'
+          import plistlib, sys
+          try:
+              with open("/tmp/entitlements.plist", "rb") as f:
+                  found = plistlib.load(f)
+          except Exception:
+              found = {}
+          allowed = {"keychain-access-groups", "application-identifier", "com.apple.developer.team-identifier",
+                     "get-task-allow"}
+          extra = sorted(set(found) - allowed)
+          if extra:
+              sys.exit(f"::error::entitlements not meant for this app: {extra}")
+          print(f"entitlements: {sorted(found) or 'none'}")
+          PY
+
+      # The release lane's check for debug code, against a real build: a Debug build holds every
+      # string the check looks for (so none of them went stale), a Release build none.
+      - name: The release check knows this build
+        env:
+          CONFIGURATION: ${{ steps.mode.outputs.configuration }}
+        run: |
+          app=$(find build/dd/Build/Products -name '*.app' -maxdepth 3 | head -1)
+          set +e
+          python3 Tooling/check_app.py "$app" > /tmp/check-app.txt
+          code=$?
+          set -e
+          cat /tmp/check-app.txt
+          if [ "$CONFIGURATION" = Release ]; then
+            [ "$code" -eq 0 ] || exit 1
+          else
+            markers=$(python3 -c 'import sys; sys.path.insert(0, "Tooling"); from check_app import MARKERS; print(len(MARKERS))')
+            found=$(grep -c 'holds debug code' /tmp/check-app.txt || true)
+            [ "$code" -eq 1 ] && [ "$found" -ge "$markers" ] \
+              || { echo "::error::the check found $found of $markers debug markers in a Debug build"; exit 1; }
+          fi
+
+      - name: Wait for the simulator
+        if: steps.mode.outputs.run_app == 'true'
+        env:
+          APPEARANCE: ${{ inputs.appearance }}
+        run: Tooling/sim/boot.sh wait "${{ steps.sim.outputs.udid }}"
+
+      - name: Install the app
+        if: steps.mode.outputs.run_app == 'true'
+        run: Tooling/sim/install.sh "${{ steps.sim.outputs.udid }}" build/dd
+
+      - name: Walk the screens in fixture mode
+        if: steps.mode.outputs.run_app == 'true' && steps.mode.outputs.configuration == 'Debug'
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
+          ONLY: ${{ inputs.only }}
+          PROBE: ${{ inputs.script }}
+          FIXTURE_VAULT: ${{ github.workspace }}/target/debug/examples/fixture-vault
+        run: Tooling/sim/sweep.sh
+
+      - name: Application logs
+        if: always() && steps.mode.outputs.run_app == 'true'
+        run: |
+          mkdir -p artifacts
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 15m --style compact \
+            --predicate 'processImagePath CONTAINS "Inkluse"' > artifacts/app.log 2>&1 || true
+
+      # A simulator app crashes into the host's DiagnosticReports, not into the simulator.
+      - name: Collect crash reports
+        if: always() && steps.mode.outputs.run_app == 'true'
+        run: |
+          mkdir -p artifacts/crashes
+          find ~/Library/Logs/DiagnosticReports -maxdepth 1 -iname '*Inkluse*' \
+            -newer /tmp/mac-sweep-start-marker -exec cp {} artifacts/crashes/ \; 2>/dev/null || true
+          echo "collected $(find artifacts/crashes -type f | wc -l | tr -d ' ') crash report file(s)"
+
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.mode.outputs.run_app == 'true'
+        with:
+          name: mac-artifacts
+          path: apps/ios/artifacts/
+          retention-days: 14

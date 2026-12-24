@@ -1,0 +1,1345 @@
+openapi: 3.1.0
+info:
+  title: Inkluse vault API
+  version: 1.0.0-draft
+  description: |
+    The vault stores sealed records, sealed blobs and clear signed statements for many tenants.
+    It holds no key that reads content; its checks keep junk out of a stream, they are not the
+    security boundary. Byte layouts are defined in spec/format.md; binary bodies use the messages
+    in spec/proto/inkluse/v1/api.proto and statement.proto with content type
+    application/x-protobuf.
+
+    Every route except /api/health and /api/auth/config needs an OIDC bearer token. The vault
+    verifies it itself (issuer, keys, audience, expiry, lifetime ceiling) and keeps a sign-in row
+    per caller so a sign-in can be revoked. A caller reaches a tenant through a membership, or as
+    an operator reader subject (see listTenants); every query is scoped to that tenant.
+
+    Operators are the subjects the vault's configuration names in auth.operator_subjects: they
+    administer the vault (/api/v1/admin) and may create a tenant without an invite. Being an
+    operator grants nothing inside a tenant.
+
+    Identifiers in paths are lowercase hex: a tenant by its 64-byte owner anchor (128 characters,
+    format.md §3.4), device and blob ids 32 characters. Tenants are keyed by the owner anchor, never
+    by the 16-byte tenant id. Byte strings
+    in JSON are base64url without padding. Times are milliseconds since the Unix epoch.
+
+    Errors carry the Error body; its `error` is a stable code. Beyond what each operation lists:
+    a malformed path, query or JSON body is 400 `invalid_request`; on every route under
+    /api/v1/tenants/{tenant}, a tenant that does not exist and one the caller is no member of are
+    the same 404 `tenant_not_found`; and a sign-in over its request rate gets 429 `rate_limited` on
+    any route that needs a token, before its body is read. That answer carries a `Retry-After`
+    header of whole seconds (at least 1): the earliest a request of this sign-in is accepted again.
+    A client waits that long and repeats the request, which the 429 left untouched.
+
+    Any route that stores something answers 507 `storage_full` when the vault's own storage (its
+    blob volume or its database's disk) has no room for the write, whatever the tenant's quota
+    says; nothing of the request is stored. A full quota is 507 `quota_exceeded`.
+
+    An answer of 500 or above whose body is the Error schema in JSON is the vault's own refusal:
+    the client tells its person, by the code. One without that body (a proxy's 502 or 504, a
+    vault that failed before it could answer) means the vault was not reached, and the client
+    tries again later.
+  license:
+    name: AGPL-3.0-only OR Apache-2.0
+    identifier: AGPL-3.0-only OR Apache-2.0
+
+servers:
+  - url: /
+
+security:
+  - bearer: []
+
+tags:
+  - name: public
+  - name: tenants
+  - name: records
+  - name: blobs
+  - name: statements
+  - name: sign-ins
+  - name: operator
+
+paths:
+  /api/health:
+    get:
+      tags: [public]
+      operationId: health
+      summary: Liveness and database reachability
+      security: []
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: ok
+
+  /api/auth/config:
+    get:
+      tags: [public]
+      operationId: authConfig
+      summary: What a native client needs to sign in
+      security: []
+      responses:
+        "200":
+          description: Sign-in parameters
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [issuer, client_id, scopes]
+                properties:
+                  issuer:
+                    type: string
+                    format: uri
+                  client_id:
+                    type: string
+                  scopes:
+                    type: string
+                    description: Space-separated OAuth scopes to request
+                  sign_in_days:
+                    type: integer
+                    minimum: 1
+                    description: |
+                      How many days a sign-in lasts before the person has to sign in again, when
+                      the vault's operator states it; absent otherwise. Apps show it as the day a
+                      sign-in ends, counted from the sign-in.
+
+  /api/v1/tenants:
+    get:
+      tags: [tenants]
+      operationId: listTenants
+      summary: Tenants the caller reaches, with its role and the tenant's creation time
+      description: |
+        Every tenant the caller is a member of. A subject in the vault's
+        auth.operator_reader_subjects also reaches, as role reader, every tenant one of whose admins
+        is an operator subject; those are listed too, unless it is a member there, when its
+        membership counts. This is decided on each request from the configuration and stored
+        nowhere; it grants exactly what reader grants (sealed records and blobs, signed
+        statements) and nothing on a tenant whose admins are no operators.
+      responses:
+        "200":
+          description: Memberships
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenants]
+                properties:
+                  tenants:
+                    type: array
+                    items:
+                      type: object
+                      required: [owner_anchor, tenant, created_at, role]
+                      properties:
+                        owner_anchor:
+                          $ref: "#/components/schemas/OwnerAnchor"
+                        tenant:
+                          $ref: "#/components/schemas/TenantId"
+                        created_at:
+                          $ref: "#/components/schemas/Time"
+                        role:
+                          $ref: "#/components/schemas/Role"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [tenants]
+      operationId: createTenant
+      summary: Create a tenant with an invite code, or as an operator without one
+      description: |
+        The vault computes the owner anchor and the tenant id from the owner keys (format.md
+        §3.4) and checks the owner-signed claim (format.md §9.2): its Ed25519 signature under the
+        owner key, this vault's base URL, the caller's issuer and subject, an expiry not passed,
+        and a nonce never seen. The caller becomes the tenant's first admin. The tenant has no
+        directory until its owner stores version 1 of statement directory/main.
+
+        An invite code is used up by the creation and gives the tenant its quota. An operator may
+        leave it out; the tenant then gets the vault's configured auth.operator_quota_bytes. Anyone
+        else without a code is refused like an unknown code.
+
+        The checks run in this order: the invite (403 `invite_invalid`), the claim (422
+        `claim_invalid` or `signature_invalid`), an existing tenant with this owner anchor (409
+        `tenant_exists`), the claim's nonce (422 `claim_invalid`). So only the holder of the owner
+        keys learns whether a tenant exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner_keys, claim]
+              properties:
+                invite_code:
+                  type: string
+                  description: Needed unless the caller is an operator
+                owner_keys:
+                  $ref: "#/components/schemas/KeySet"
+                claim:
+                  $ref: "#/components/schemas/Bytes"
+                  description: An inkluse.v1.Statement of class claim, name main, version 0
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantSummary"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: The claim does not verify, names another vault or sign-in, has expired, or reuses a nonce
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Invite code missing (for a caller who is no operator), unknown, used or expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The tenant exists already
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/tenants/{tenant}:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+    get:
+      tags: [tenants]
+      operationId: getTenant
+      summary: Usage, quota, and per stream its head and newest mark and seal
+      description: |
+        Everything a keyless status check needs besides the directory and the redaction
+        statements: the records returned are clear and signed, and the caller verifies them
+        itself against the owner anchor it holds.
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [tenants]
+      operationId: purgeTenant
+      summary: Delete the tenant and everything it stores
+      description: |
+        Admin only, and only when statement purge/main is stored, names this vault's base URL, its
+        not_after_ms has not passed and its nonce is unused. A sign-in alone can never delete a tenant.
+        Every reason the stored purge does not qualify is 409 `purge_invalid`; this call uses its
+        nonce up. The tenant's rows are deleted before the answer, its blob files after it.
+      responses:
+        "202":
+          description: Purge accepted; data is deleted asynchronously
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: No valid purge statement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/tenants/{tenant}/members:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+    get:
+      tags: [tenants]
+      operationId: listMembers
+      summary: Members of the tenant (admin)
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Member"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [tenants]
+      operationId: addMember
+      summary: Attach a subject with a role (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, role]
+              properties:
+                subject:
+                  type: string
+                  description: The token's `sub` claim
+                role:
+                  $ref: "#/components/schemas/Role"
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The subject already has a role in this tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/tenants/{tenant}/members/{member}:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+      - name: member
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      tags: [tenants]
+      operationId: removeMember
+      summary: Remove a membership (admin; the last admin cannot be removed)
+      responses:
+        "204":
+          description: Removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Would remove the last admin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/tenants/{tenant}/streams/{device}/batches:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+      - $ref: "#/components/parameters/Device"
+    post:
+      tags: [records]
+      operationId: appendBatch
+      summary: Append one batch to a device's stream, atomically
+      description: |
+        Role writer:<device> for this device, or admin: the sign-in that created a tenant writes
+        for the devices it enrols without a writer role. The batch is stored as a whole or not at
+        all (format.md §10.2): contiguous records of one (gen, epoch) continuing the stored
+        stream, ending in a mark or seal whose t_prev matches the chain the vault computes, every
+        clear record signed by the device's key in the current directory, the device active
+        there. An exact repeat of stored bytes is answered as stored.
+
+        Both 200 and 409 carry the stored head. A writer resumes only from a head that is a point
+        of its own history (same position, same t); any other head is an alarm.
+
+        Beyond the list in format.md §10.2 the vault refuses (422):
+        - a record the header rules of format.md §4.1 refuse, among them an open at a seq other
+          than 0 and another kind at seq 0 (`record_malformed`), and an entry whose length beyond
+          header and tags is not a value of padded_len (§5.1);
+        - an open or checkpoint message that is not the canonical encoding of its fields (known
+          fields only, ascending field order, each once, minimal varints, no groups), an open
+          without a directory pin of a 128-byte hash, a checkpoint whose pin names no version the
+          vault holds with that hash, at any position in the batch (`pin_unknown`);
+        - a checkpoint whose u_prev differs from its epoch's open (`chain_mismatch`), and any
+          record after a final checkpoint; marks that are not final may stand anywhere;
+        - a later generation's first batch that is not an open at (g', 0, 0) (`generation_rule`).
+        A device's first batch opens (g, 0, 0) for any generation the current directory lists.
+
+        The answer is 409 `not_continuation` for a batch at a position the stored stream does not
+        continue: a wrong seq in the stored epoch, an open while that epoch is not final, anything
+        after its final checkpoint, a skipped epoch in the generation, a first batch not at epoch 0.
+        It is 422 `generation_rule` for a generation below the head's, one the directory does not
+        list, or a later one not starting at (0, 0). A batch at stored positions is an exact
+        repeat (200) or other bytes there (409); one at positions behind the head where nothing is
+        stored, such as an earlier generation's next epoch, is judged like any other batch.
+      requestBody:
+        required: true
+        content:
+          application/x-protobuf:
+            schema:
+              type: string
+              format: binary
+              description: inkluse.v1.RecordBatch
+      responses:
+        "200":
+          description: The batch is stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamHead"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: |
+            The batch does not continue the stored stream (another position, or other bytes at a
+            stored position); nothing was stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamHead"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          description: Batch or record larger than the vault's limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |
+            A record is malformed (`record_malformed`, `record_misaddressed`, `batch_malformed`),
+            the batch does not end in a checkpoint (`no_checkpoint`), a chain value does not match
+            (`chain_mismatch`), a signature fails (`signature_invalid`), the generation rule is
+            broken (`generation_rule`), the device is not active (`device_not_active`), a pin
+            names no held directory version (`pin_unknown`), or the epoch would hold more than
+            2^26 record bytes, counting what the vault holds of it and a tombstone as 212
+            (`epoch_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "507":
+          $ref: "#/components/responses/QuotaExceeded"
+
+  /api/v1/tenants/{tenant}/streams/{device}/head:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+      - $ref: "#/components/parameters/Device"
+    get:
+      tags: [records]
+      operationId: getStreamHead
+      summary: Where a device's stored stream ends
+      responses:
+        "200":
+          description: The stored head; all fields null before the device's first batch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamHead"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/tenants/{tenant}/records:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+    get:
+      tags: [records]
+      operationId: listRecords
+      summary: Every stored record of the tenant after a cursor, in ingest order
+      description: |
+        Any member. Only records under a checkpoint are served; redacted records appear as
+        tombstones. Readers poll this route; an empty page returns the cursor it was given.
+        With not_device, that device's records are left out of the page, so a writer reads what
+        others wrote without downloading its own uploads.
+      parameters:
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/Limit"
+        - name: not_device
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/DeviceId"
+          description: Leave out the records of this device
+      responses:
+        "200":
+          description: One page
+          content:
+            application/x-protobuf:
+              schema:
+                type: string
+                format: binary
+                description: inkluse.v1.RecordPage
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/tenants/{tenant}/blobs:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+    get:
+      tags: [blobs]
+      operationId: listBlobs
+      summary: Index of complete blobs after a cursor (verify, mirror)
+      parameters:
+        - $ref: "#/components/parameters/After"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [blobs, next_cursor]
+                properties:
+                  blobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BlobInfo"
+                  next_cursor:
+                    type: string
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/tenants/{tenant}/blobs/{blob}:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+      - $ref: "#/components/parameters/Blob"
+    head:
+      tags: [blobs]
+      operationId: headBlob
+      summary: Whether a complete blob exists, and its size
+      responses:
+        "200":
+          description: Exists; Content-Length is the sealed size
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No complete blob with this id
+    get:
+      tags: [blobs]
+      operationId: getBlob
+      summary: A complete blob's sealed bytes, optionally a byte range
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+          description: A single `bytes=` range (RFC 9110)
+      responses:
+        "200":
+          description: The whole blob
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The requested range
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "416":
+          description: Range not satisfiable
+
+  /api/v1/tenants/{tenant}/blobs/{blob}/chunks/{index}:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+      - $ref: "#/components/parameters/Blob"
+      - name: index
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 1048575
+    put:
+      tags: [blobs]
+      operationId: putBlobChunk
+      summary: Upload one sealed chunk (resumable)
+      description: |
+        Role writer:<device> (the blob belongs to that device) or admin. A blob belongs to the
+        device its first chunk is uploaded for: the `device` parameter, or without it the device
+        a writer role names. An admin names it (400 without); a writer:<device> may name only
+        that device (403). That device must be active in the current directory (422
+        `device_not_active`). Later chunks of an existing blob are added by its device's writer
+        or an admin; a `device` other than the blob's is 422 `device_mismatch`.
+
+        Every chunk but the last is exactly 1 MiB + 32 bytes, and none is 32 bytes or shorter
+        (400). A chunk already stored is not replaced; the answer names the hash of what is
+        stored, and the writer compares it with its own: a second write to a stored chunk is
+        refused with 409 and changes nothing. An upload not completed within 7 days is deleted. A
+        completed blob is deleted only by a redaction statement that names it; no sign-in can
+        delete it.
+      parameters:
+        - name: device
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/DeviceId"
+          description: The device the blob belongs to; needed when an admin starts a blob
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkStored"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The chunk is stored already; nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkStored"
+        "410":
+          description: The blob is complete; no chunk is accepted any more
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Chunk larger than 1 MiB + 32 bytes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |
+            The device a new blob is started for is not active in the current directory
+            (`device_not_active`), or `device` names another device than the blob's
+            (`device_mismatch`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "507":
+          $ref: "#/components/responses/QuotaExceeded"
+
+  /api/v1/tenants/{tenant}/blobs/{blob}/complete:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+      - $ref: "#/components/parameters/Blob"
+    post:
+      tags: [blobs]
+      operationId: completeBlob
+      summary: Close an upload once every chunk is stored
+      description: |
+        Completing a complete blob again with the same chunk_count and ciphertext_hash answers
+        it as complete; with others it is 422 `hash_mismatch`. A blob with no stored chunk is
+        422 `chunk_missing`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [chunk_count, ciphertext_hash]
+              properties:
+                chunk_count:
+                  type: integer
+                  minimum: 1
+                  maximum: 1048576
+                ciphertext_hash:
+                  $ref: "#/components/schemas/Bytes"
+                  description: hc = H2 of the whole sealed blob; the vault hashes what it stores and compares
+      responses:
+        "200":
+          description: Complete, or complete already
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlobInfo"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: A chunk is missing, a non-final chunk has the wrong size, or the stored bytes do not hash to ciphertext_hash
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/tenants/{tenant}/import:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+    post:
+      tags: [records]
+      operationId: importTenant
+      summary: Load a whole archive into an empty tenant (migration; admin)
+      description: |
+        The body is the folder vault layout (spec/api/folder-vault.md) as a tar stream.
+        The vault verifies it as a reader without keys would: the directory chain against the
+        tenant's owner anchor, every stream's chains and Ed25519 signatures under that directory,
+        a revoked device only up to its named seal, tombstones only where a redaction statement
+        names them. Statements keep their versions. Nothing is stored unless all of it verifies.
+        Only a tenant that stores nothing yet accepts an import.
+
+        - The body is an uncompressed tar; `incoming/` and files outside the layout are ignored.
+        - Streams are verified epoch by epoch under the archive's newest directory, every pin
+          against the directory versions the archive holds. A revoked device counts only up to
+          the record its revocation names, and only if the stream holds a seal at that position
+          with that rh: its records after that seal are left out, not refused, and with
+          no_valid_seal, or without such a seal, its whole stream is left out. Every record that
+          does count must verify.
+        - A tombstone stands only where a redaction statement names its position and body hash.
+        - A blob counts by the hash of its bytes, with chunk_count ceil(size / (1 MiB + 32)); the
+          layout names no device for it, so BlobInfo.device of an imported blob is 32 zeros.
+        - A body above the vault's import limit is 413; one larger than the remaining quota is 507
+          before anything is parsed.
+      requestBody:
+        required: true
+        content:
+          application/x-tar:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The tenant is not empty
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The archive is larger than the vault's import limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Part of the archive does not verify; the detail names the first object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "507":
+          $ref: "#/components/responses/QuotaExceeded"
+
+  /api/v1/tenants/{tenant}/statements:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+    get:
+      tags: [statements]
+      operationId: listStatements
+      summary: The current version of every statement, optionally of one class
+      parameters:
+        - name: class
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/StatementClass"
+      responses:
+        "200":
+          description: Index
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements]
+                properties:
+                  statements:
+                    type: array
+                    items:
+                      type: object
+                      required: [class, name, version]
+                      properties:
+                        class:
+                          $ref: "#/components/schemas/StatementClass"
+                        name:
+                          $ref: "#/components/schemas/StatementName"
+                        version:
+                          type: integer
+                          minimum: 1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/tenants/{tenant}/statements/{class}/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+      - name: class
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/StatementClass"
+      - name: name
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/StatementName"
+    get:
+      tags: [statements]
+      operationId: getStatement
+      summary: A statement, exactly as stored
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          description: A specific version; the current one when absent
+      responses:
+        "200":
+          description: The Statement message
+          content:
+            application/x-protobuf:
+              schema:
+                type: string
+                format: binary
+                description: inkluse.v1.Statement
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [statements]
+      operationId: putStatement
+      summary: Store the next version of a statement (admin)
+      description: |
+        The vault checks that tenant, class and name match the path, that the version is the
+        current one plus 1 (1 for a new statement), and that the owner's Ed25519 signature
+        verifies (format.md §9.1); it does not check the hash-based signatures. A redaction
+        statement must take the next free name and is applied at once: its targets become
+        tombstones and its blobs are deleted. A purge statement is accepted only if it names this
+        vault's base URL and its not_after_ms has not passed.
+
+        - Envelope: the Statement and every body except a Directory must be the canonical
+          encoding of their fields (known fields only, ascending field order, each once, minimal
+          varints, no groups), else 400 `statement_malformed` or 422 `body_invalid`. Tenant, class
+          and name other than the path's, or a directory or purge named other than `main`, are
+          400 `statement_mismatch`. A body above the vault's statement limit is 413.
+        - Version: not the current one plus 1 is 409 `version_not_next`; a second purge is that
+          too, because a purge is version 1 only. A redaction not taking the next free name at
+          version 1 is 409 `redaction_not_next`.
+        - Directory (format.md §9.3), else 422 `body_invalid`: the tenant's owner keys; prev_hash
+          naming the previous version's body (empty in version 1); generation numbers unique and
+          from 1, each active or retired, exactly one active; device ids unique and each the id
+          its keys yield; keys of 32, 48 and 48 bytes; each device's role importer; an
+          active device names no revocation, a revoked one its last valid seal (rh of 128 bytes)
+          or no_valid_seal set to true; every device and generation of the previous version still
+          listed.
+        - Purge, else 422 `purge_invalid`: also not_after_ms at most 7 days after wall_time_ms, a
+          wall_time_ms not ahead of the vault's clock beyond its configured skew, and a 16-byte
+          nonce not seen before.
+        - Redaction: every target names a stored entry with that body hash, else 422
+          `redaction_mismatch`; a target already a tombstone is accepted when its body hash
+          matches. Named blob ids the tenant does not store are ignored.
+      requestBody:
+        required: true
+        content:
+          application/x-protobuf:
+            schema:
+              type: string
+              format: binary
+              description: inkluse.v1.Statement
+      responses:
+        "201":
+          description: Stored
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The version is not the current one plus 1, or a redaction does not take the next free name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Statement larger than the vault's limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Signature does not verify, or the body does not meet the rules of its class
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/me/sign-ins:
+    get:
+      tags: [sign-ins]
+      operationId: listSignIns
+      summary: The caller's sign-ins
+      responses:
+        "200":
+          description: Sign-ins
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sign_ins]
+                properties:
+                  sign_ins:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SignIn"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/me/sign-ins/{sign_in}/revoke:
+    parameters:
+      - name: sign_in
+        in: path
+        required: true
+        schema:
+          type: string
+        description: A sign-in id, or `current` for the calling one
+    post:
+      tags: [sign-ins]
+      operationId: revokeSignIn
+      summary: Revoke one of the caller's sign-ins
+      responses:
+        "204":
+          description: Revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/admin/invites:
+    post:
+      tags: [operator]
+      operationId: createInvite
+      summary: Create an invite code for one new tenant (operator)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quota_bytes, expires_at]
+              properties:
+                quota_bytes:
+                  type: integer
+                  minimum: 0
+                expires_at:
+                  $ref: "#/components/schemas/Time"
+                note:
+                  type: string
+                  maxLength: 200
+      responses:
+        "201":
+          description: Created; the code is shown only here
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expires_at]
+                properties:
+                  code:
+                    type: string
+                  expires_at:
+                    $ref: "#/components/schemas/Time"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/tenants:
+    get:
+      tags: [operator]
+      operationId: adminListTenants
+      summary: Every tenant with usage and quota (operator)
+      responses:
+        "200":
+          description: Tenants
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tenants]
+                properties:
+                  tenants:
+                    type: array
+                    items:
+                      type: object
+                      required: [owner_anchor, tenant, created_at, used_bytes, quota_bytes]
+                      properties:
+                        owner_anchor:
+                          $ref: "#/components/schemas/OwnerAnchor"
+                        tenant:
+                          $ref: "#/components/schemas/TenantId"
+                        created_at:
+                          $ref: "#/components/schemas/Time"
+                        used_bytes:
+                          type: integer
+                        quota_bytes:
+                          type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/tenants/{tenant}:
+    parameters:
+      - $ref: "#/components/parameters/Tenant"
+    patch:
+      tags: [operator]
+      operationId: adminUpdateTenant
+      summary: Change a tenant's quota (operator)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quota_bytes]
+              properties:
+                quota_bytes:
+                  type: integer
+                  minimum: 0
+      responses:
+        "204":
+          description: Changed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Tenant:
+      name: tenant
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/OwnerAnchor"
+    Device:
+      name: device
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/DeviceId"
+    Blob:
+      name: blob
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/BlobId"
+    After:
+      name: after
+      in: query
+      required: false
+      schema:
+        type: string
+      description: |
+        Opaque cursor, a previous page's next_cursor; absent or empty for the start. A cursor
+        the vault did not hand out is 400. An empty page returns the cursor it was given.
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+      description: Page size; the vault's configured default when absent
+
+  responses:
+    Invalid:
+      description: Malformed request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: |
+        No valid token, or the sign-in was revoked. Both `error` and `detail` carry the code:
+        `not_authenticated`, `device_revoked` or `device_unrecognised`
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: The caller's role does not allow this
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Not found, or not visible to the caller
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    QuotaExceeded:
+      description: |
+        The tenant's quota would be exceeded (`quota_exceeded`), or the vault's storage is full
+        (`storage_full`); nothing was stored
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    TenantId:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+      description: The 16-byte tenant id that records and labels carry
+    OwnerAnchor:
+      type: string
+      pattern: "^[0-9a-f]{128}$"
+      description: The 64-byte owner anchor; how the API names a tenant
+    DeviceId:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    BlobId:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    Bytes:
+      type: string
+      pattern: "^[A-Za-z0-9_-]*$"
+      description: base64url without padding
+    Time:
+      type: integer
+      description: Milliseconds since the Unix epoch, UTC
+    Role:
+      type: string
+      pattern: "^(reader|admin|writer:[0-9a-f]{32})$"
+      description: |
+        A subject holds one role per tenant. reader reads records, blobs and statements;
+        writer:<device> additionally appends to that device's stream and uploads its blobs; admin
+        does everything in the tenant, including members, statements, and appending and uploading
+        blobs as any device. Whatever the role, a batch or a new blob is accepted only for a device
+        the current directory lists as active.
+    StatementClass:
+      type: string
+      enum: [directory, redaction, purge]
+    ChunkStored:
+      type: object
+      required: [chunk_hash]
+      properties:
+        chunk_hash:
+          $ref: "#/components/schemas/Bytes"
+          description: H2 of the stored chunk, 128 bytes
+    StatementName:
+      type: string
+      pattern: "^[a-z0-9-]{1,64}$"
+    KeySet:
+      type: object
+      required: [ed25519, slh_dsa_sha2_192s, slh_dsa_shake_192s]
+      properties:
+        ed25519:
+          $ref: "#/components/schemas/Bytes"
+        slh_dsa_sha2_192s:
+          $ref: "#/components/schemas/Bytes"
+        slh_dsa_shake_192s:
+          $ref: "#/components/schemas/Bytes"
+    Member:
+      type: object
+      required: [id, subject, role, added_at]
+      properties:
+        id:
+          type: string
+        subject:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        added_at:
+          $ref: "#/components/schemas/Time"
+    TenantSummary:
+      type: object
+      required: [tenant, owner_anchor, created_at, used_bytes, quota_bytes, has_directory, redactions, streams]
+      properties:
+        tenant:
+          $ref: "#/components/schemas/TenantId"
+        owner_anchor:
+          $ref: "#/components/schemas/OwnerAnchor"
+        created_at:
+          $ref: "#/components/schemas/Time"
+        used_bytes:
+          type: integer
+        quota_bytes:
+          type: integer
+        has_directory:
+          type: boolean
+        redactions:
+          type: integer
+          description: Number of redaction statements stored
+        streams:
+          type: array
+          items:
+            type: object
+            required: [device, stored_bytes, head]
+            properties:
+              device:
+                $ref: "#/components/schemas/DeviceId"
+              stored_bytes:
+                type: integer
+              head:
+                $ref: "#/components/schemas/StreamHead"
+              newest_mark:
+                $ref: "#/components/schemas/Bytes"
+                description: The newest mark record, exactly as stored
+              newest_seal:
+                $ref: "#/components/schemas/Bytes"
+                description: The newest seal record, exactly as stored
+              newest_open:
+                $ref: "#/components/schemas/Bytes"
+                description: |
+                  The open record of the stream's newest epoch (its seq 0), exactly as stored; absent
+                  before the first batch, or when the record was redacted
+    StreamHead:
+      type: object
+      description: Where a device's stored stream ends; all fields null before its first batch
+      required: [gen, epoch, next_seq, final, t]
+      properties:
+        gen:
+          type: [integer, "null"]
+        epoch:
+          type: [integer, "null"]
+        next_seq:
+          type: [integer, "null"]
+          description: Count of records stored in that epoch
+        final:
+          type: [boolean, "null"]
+          description: Whether that epoch ends in a final checkpoint
+        t:
+          type: [string, "null"]
+          pattern: "^[A-Za-z0-9_-]*$"
+          description: base64url of the running hash over that epoch's stored records
+    BlobInfo:
+      type: object
+      required: [blob, device, size, ciphertext_hash, chunk_count]
+      properties:
+        blob:
+          $ref: "#/components/schemas/BlobId"
+        device:
+          $ref: "#/components/schemas/DeviceId"
+          description: The device whose writer started the upload; 32 zeros for an imported blob
+        size:
+          type: integer
+          description: Sealed size in bytes
+        ciphertext_hash:
+          $ref: "#/components/schemas/Bytes"
+          description: H2 of the whole sealed blob (format.md §7.2, hc)
+        chunk_count:
+          type: integer
+    SignIn:
+      type: object
+      required: [id, kind, created_at, last_seen_at, revoked]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [machine, native, browser]
+        device_name:
+          type: string
+        created_at:
+          $ref: "#/components/schemas/Time"
+        last_seen_at:
+          $ref: "#/components/schemas/Time"
+        revoked:
+          type: boolean
+        current:
+          type: boolean
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: A stable machine-readable code, e.g. chain_mismatch, signature_invalid
+        detail:
+          type: string

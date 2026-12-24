@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Only for the simulator build the Mac workflow signs to run locally: a simulator app
+         reaches the Keychain only when it is signed with entitlements, and this is the group
+         every item lands in when no group is named. The App Store build carries none of this
+         file; its profile grants the app's own group. -->
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(AppIdentifierPrefix)com.frederikberg.inkluse</string>
+    </array>
+</dict>
+</plist>

@@ -1,0 +1,49 @@
+[package]
+name = "inkluse-mobile"
+description = "The library the phone apps link: keys, setup and owner acts, import runs, through UniFFI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "inkluse_mobile"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+# The bindings generator. It is a feature of its own because building the
+# library with it compiles uniffi_bindgen into the library's dependency graph;
+# scripts/mobile/common.sh runs it unoptimised and never in a phone build.
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+inkluse-client = { path = "../client" }
+inkluse-core = { path = "../core" }
+# Through it the phone builds the local store's index profile on plain SQLite,
+# with no SQLCipher and no OpenSSL.
+inkluse-import = { path = "../import" }
+inkluse-signal-backup = { path = "../signal-backup" }
+thiserror.workspace = true
+uniffi = "0.33.0"
+zeroize.workspace = true
+
+[dev-dependencies]
+# For examples/fixture-vault.rs, the counterpart of the JVM test.
+inkluse-client = { path = "../client", features = ["mock-vault"] }
+inkluse-fixtures = { path = "../../tools/fixtures", features = ["signal-folder"] }
+prost.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+# The workspace forbids unsafe code, which then no item may allow. This crate
+# denies it instead: UniFFI's generated scaffolding allows it for itself, and
+# adopting a file descriptor the app hands over allows it at that one site.
+[lints.rust]
+unsafe_code = "deny"

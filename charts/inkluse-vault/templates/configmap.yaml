@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "inkluse-vault.fullname" . }}
+  labels:
+    {{- include "inkluse-vault.labels" . | nindent 4 }}
+data:
+  vault.override.yaml: |
+    {{- include "inkluse-vault.override" . | nindent 4 }}

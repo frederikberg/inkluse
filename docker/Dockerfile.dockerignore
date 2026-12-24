@@ -1,0 +1,8 @@
+# Build context of docker/Dockerfile (the repository root): only what the image copies.
+*
+!LICENSE
+!scripts/python_notices.py
+!config/vault.yaml
+!server/pyproject.toml
+!server/src/
+**/__pycache__

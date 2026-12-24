@@ -1,0 +1,4 @@
+app_identifier("com.frederikberg.inkluse")
+
+# No apple_id or team here: every lane authenticates with the App Store Connect API key
+# (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64), which keeps it runnable unattended.

@@ -1,0 +1,25 @@
+// Version defaults for local builds.
+//
+// The release lane overrides these on the xcodebuild command line: MARKETING_VERSION from the git
+// tag, CURRENT_PROJECT_VERSION from the CI run number, INKLUSE_BUILD_DATE from the build's own
+// clock. App Store Connect requires the build number to be unique and increasing within a
+// marketing version, which a monotonic run number gives for free.
+
+MARKETING_VERSION = 0.2.0
+CURRENT_PROJECT_VERSION = 1
+// Seconds since 1970 when the build was made; the app warns before a test build expires. Empty
+// for a local build, which then has no such warning.
+INKLUSE_BUILD_DATE =
+
+PRODUCT_BUNDLE_IDENTIFIER = com.frederikberg.inkluse
+PRODUCT_NAME = Inkluse
+
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+// The import library's xcframework carries a simulator slice for Apple silicon only.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
+SWIFT_VERSION = 6.0
+TARGETED_DEVICE_FAMILY = 1
+
+// Merged with the keys `GENERATE_INFOPLIST_FILE` produces, so this file holds only what that
+// mechanism cannot express: arrays and the app's own keys.
+INFOPLIST_FILE = Config/Info.plist

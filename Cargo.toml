@@ -1,0 +1,64 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "scripts/e2e", "tools/fixtures"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+repository = "https://github.com/frederikberg/inkluse"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+# Crates add the dependencies they use here, with the versions
+# spec/format.md §13 names for the format's cryptography.
+aes = "0.9.2"
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
+cbc = "0.2.1"
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+curve25519-dalek = { version = "5.1.0", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+flate2 = "1.1.11"
+futures = { version = "0.3.31", default-features = false, features = ["executor", "std"] }
+# Exact pin: owner keys and the owner anchor depend on its key generation
+# (spec/format.md §3.3). Bump only with the ACVP vectors green.
+fips205 = { version = "=0.5.0", default-features = false, features = ["default-rng", "slh-dsa-sha2-192s", "slh-dsa-shake-192s"] }
+getrandom = "0.4.4"
+hkdf = "0.13.0"
+hmac = "0.13.0"
+# Signal's own implementation, for tests only: crates/signal-backup reads
+# Signal's backup folder without it and proves agreement against it. Pinned to
+# the release spec/field-table.md was checked against.
+libsignal-account-keys = { git = "https://github.com/signalapp/libsignal", tag = "v0.110.0" }
+libsignal-core = { git = "https://github.com/signalapp/libsignal", tag = "v0.110.0" }
+libsignal-message-backup = { git = "https://github.com/signalapp/libsignal", tag = "v0.110.0" }
+prost = "0.14.6"
+prost-build = "0.14.6"
+prost-reflect = "0.16.5"
+proptest = "1.6"
+protox = "0.10.0"
+rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }
+rustix = { version = "1.1.6", features = ["fs"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.145"
+serde_json5 = "0.2.1"
+sha2 = "0.11.3"
+sha3 = "0.12.0"
+signal-crypto = { git = "https://github.com/signalapp/libsignal", tag = "v0.110.0" }
+tar = { version = "0.4.47", default-features = false }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tiny_http = "0.12.0"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+zeroize = { version = "1.9.2", features = ["derive"] }
+
+# SLH-DSA key generation and signing take minutes unoptimised; tests do both
+# many times.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.inkluse-core]
+opt-level = 3

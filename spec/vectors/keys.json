@@ -1,0 +1,114 @@
+{
+  "archive_key": "505909435b1af790db0e891209288711a6a6a25925ce2fb38ea4989f604f259815540e0ca50460414693ed2d6e095844b35b4ead45b01eb3052b279353aba8a2",
+  "authority": "4ccf4f659f4a396cba722fd9515e41a67323b81e0e805f9281e9cb5b56ee0507c68452f594dca84846db27fac5147c8c5f57c087af4d583f86fb01ce112f9658",
+  "chain": [
+    {
+      "c": "efbc430dd965f003beef41fd4df2de52dfe851605e506731b7bd8393a88f72a4dfb55df451233f5ef3625a0c43c5ed453958e44c8cf18376142399530944b138",
+      "ek": "613451e3693575c4e48fcf9df72f9bb0ed6b0697a0b58c7a0aa1a666dd54dda9abf5327ea7888bc1879a677da9aee33c5dc5c9ef0fe20357e2e0898cbf6a97ac",
+      "epoch": 0,
+      "generation": 1
+    },
+    {
+      "c": "49bdac83384cb16a97473433da3b21bb148339a26102712103d56e63a46ba81151707d4c4cf31560fb8268041e51da7c89d58f6bd3c64d048d15c9bdeef34cba",
+      "ek": "c624666dda282fb16c67ddaca25dde04a2ab3e2861f88ce20f68bf0563bb477eca899df9a5eb04d3bd9bcaee1ee9377222ee528f083cccb00f1b0e7dbedf7cba",
+      "epoch": 1,
+      "generation": 1
+    },
+    {
+      "c": "bba277c12162ebbc9c8c064dca0dde6e7715dc02a51e9d20316c9dc52cb67b300283fe03fc26b97ff0a0c09306e48b2da4e611989303b24edf7ac32f3d2a50e3",
+      "ek": "417f9571285e7c0553586878d56778f9cd2a587ad0bb11405b2c941c6f12fc61cc4927391b8dc70eabb5c2ba78e8658c72a58f9db8f0b44394f527ab0e2bc3f6",
+      "epoch": 2,
+      "generation": 1
+    },
+    {
+      "c": "6e60798c8c019b562cb6af0255475025667dc20323b0299efc741a4e94ec95acf620f8d3550f79a23a87d20e17e355f4b5dc9fa6b5d08c08ea2ef6e61f3dcfc5",
+      "ek": "d56ca6f27b2f10b5961ce8ba70f5ebd9e5fa6cb8e014d6e3ab21d8851dae8351f9482cfd8521c1bc572439e4c1ce0c18abe2a8bbd6c179960aa6fb133bd550fa",
+      "epoch": 0,
+      "generation": 2
+    },
+    {
+      "c": "a71f0f9c693d7d23d8bae1c42d7b870a84ef3d565e1510918d237fd13ccb0e61bfc798e2c21f84ddd73e15c10eb231345600c090a0e13e7f86e6be80dc6c9895",
+      "ek": "fdb42ad453b50088562091d999705b8baecbdb8a5aa4351073b3ef1582d1d21fb73e1ca08b768a2a575e6991bad59194a5a2b9c1cca6ce450961449cd28745f8",
+      "epoch": 1,
+      "generation": 2
+    },
+    {
+      "c": "dca3ce72ba4d2a603cec1fd84e997661c0c7586a51db3f5bfa1ef33c1594c847d87d2c87681139b7eb13611e069ef0d0a1d4396164a856afcb7b8341b449ea4f",
+      "ek": "b3a701c904c81848fcfc22fc863ec7b141b2f40a7b61c7f847a84b3e7c38500a9de48ae786b38f34b57d83ba2ea296421fbbf2dd413fce7268a7446d3166e9fd",
+      "epoch": 2,
+      "generation": 2
+    }
+  ],
+  "description": "The derivation tree from the archive key to owner keys, the owner anchor, reader, writer, chain, epoch and local keys, device ids and the genesis u (spec/format.md §3, §4.4, §4.5).",
+  "devices": [
+    {
+      "device_id": "1b16abf44babdf800f4ae5d0005eec86",
+      "keys": {
+        "ed25519": "e7e2e690806a8e6d30fe02c9db814af7b21c544ccea2862fcb9290c6fa8edfac",
+        "slh_dsa_sha2_192s": "f75e081b79ab18dd7b2ff92bd90d1f0e91e237843d743a7f9ad2642a2c78ad44f6d3ec2bfd7180a7bde84dcce971a8d4",
+        "slh_dsa_shake_192s": "ea2f9c2f432b560607d93ab48027e5a95ba80507c717d4ae50c925b727317d57f32cb9ad6aa0f6af7a005ec8c7e7a419"
+      }
+    },
+    {
+      "device_id": "8afc44508f93bb6d3529171dfc52e304",
+      "keys": {
+        "ed25519": "d466c376d45695c9910d950b1d6e1a658822cae069889e990a9e9f617c804635",
+        "slh_dsa_sha2_192s": "3d12ce649d78582afe3fd0d63a736d8658263d8c6acd0ab4784d268f4f2655da152fcd6f39ccb8ca2badb20f64011842",
+        "slh_dsa_shake_192s": "b9a6464249f1dd9ed89c9b0dc9ffffc2edd9183fde6c889c60bb800caf93e099267220909987b708a99bafd60c32cf49"
+      }
+    }
+  ],
+  "genesis": {
+    "device": "1b16abf44babdf800f4ae5d0005eec86",
+    "tenant": "1781235c9b6e4ff8a074aa379b4e850c",
+    "u": "fcda8991e928f5dcb2d249e1904b2cbd1665e3965d8b6dcefd8be6e490460ecb0dba5ac8cd1b5c8427805198cb9fc0217789a747eb082bdb7e44038330b63e1504c04e6279c69eb8972da605c6aace1a1b5ae4b9111290c48be2c0b65f090fea38b1348749bf36ff393cf18281474ac164c72e42d779624be2b45227411c7f1f"
+  },
+  "local_key": {
+    "generation": 1,
+    "install_salt": "9180b6e1c3651fefd963dc4ecb40b2bc2babbff6a833bd999aba529cdb1e2eef",
+    "lc": "43ffcf122cb1a90a2b6799366a8730d1f9390462812d8ac9fff01d415fba5363"
+  },
+  "owner_anchor": "1781235c9b6e4ff87aaec8ebba6eb2e483c11c1d89aeadcc26818ca3d7759c53a074aa379b4e850cdbec9f059de59119acce7f8d1337a3417c137476e520e7f1",
+  "owner_ed25519_seed": "1d5e53e31af6f8ee46c4be1c7caddb4dd81d431eb03017401fe852886c5c195f",
+  "owner_keys": {
+    "ed25519": "8457dbc3a787e542abccc98145885840ffa59b62f6692c36233f667c3ea031eb",
+    "slh_dsa_sha2_192s": "547255cdd377a5a7638d1d8992e32a12a704a9c28277a8902673720cf7f1f0ab344ce6d45ea5c34306f008a03f513221",
+    "slh_dsa_shake_192s": "8b6d59f109260c746b45547fedfec9627e76295fe4e64996d658f72d95841714757f09ef456f7d58a1b8e2d98887a69b"
+  },
+  "owner_sign": "5ca8cece245654b943fe6ad05373b2bd1e355a366cc8c959dee635f81f18fbfb1e4165f7aa2da5b859e611342e12a1aa536b40cc76238f88fde433d64d9ea168",
+  "owner_slh_seeds": {
+    "sha2-192s": {
+      "pk-seed": "547255cdd377a5a7638d1d8992e32a12a704a9c28277a890",
+      "sk-prf": "18bc37bb4da77dbbadee3b12553bb57979189141295039b6",
+      "sk-seed": "a921cebf79982ea6c4c02e27b4f3eb8eee3d7fddd5c77876"
+    },
+    "shake-192s": {
+      "pk-seed": "8b6d59f109260c746b45547fedfec9627e76295fe4e64996",
+      "sk-prf": "b2ce8dbc0ac365f5919c6bd6fa4a82cc0bf0726013a66122",
+      "sk-seed": "4de61d5c3657d8000bef67c267a1db01e4e2ea7a6ea72c5b"
+    }
+  },
+  "reader_keys": [
+    {
+      "generation": 1,
+      "rk": "e1c6474cc1d504287693f889b76b597568b247ed953b7bbdb6647f871ea761be3b2e8de5c31f95e07b09009c8d4bb7482d8cddf0091bdb951534f0d78c02c455"
+    },
+    {
+      "generation": 2,
+      "rk": "5ff7ee7317685427d0c1de706d993908f843da3df60a386b1a67566655277d96ce6822832d98baae742108cba4a68988188af8be8fc148a8b13f62d5dfbf6739"
+    }
+  ],
+  "tenant": "1781235c9b6e4ff8a074aa379b4e850c",
+  "writer_keys": [
+    {
+      "device": "1b16abf44babdf800f4ae5d0005eec86",
+      "generation": 1,
+      "w": "efbc430dd965f003beef41fd4df2de52dfe851605e506731b7bd8393a88f72a4dfb55df451233f5ef3625a0c43c5ed453958e44c8cf18376142399530944b138"
+    },
+    {
+      "device": "1b16abf44babdf800f4ae5d0005eec86",
+      "generation": 2,
+      "w": "6e60798c8c019b562cb6af0255475025667dc20323b0299efc741a4e94ec95acf620f8d3550f79a23a87d20e17e355f4b5dc9fa6b5d08c08ea2ef6e61f3dcfc5"
+    }
+  ]
+}

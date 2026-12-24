@@ -1,0 +1,32 @@
+[package]
+name = "inkluse-fixtures"
+description = "Deterministic synthetic archive for tests and end-to-end checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# A synthetic Signal backup folder (signal_folder), for import tests.
+signal-folder = ["dep:inkluse-model", "dep:inkluse-signal-backup"]
+
+[dependencies]
+inkluse-client = { path = "../../crates/client" }
+inkluse-core = { path = "../../crates/core" }
+inkluse-model = { path = "../../crates/model", optional = true }
+inkluse-signal-backup = { path = "../../crates/signal-backup", features = ["writer"], optional = true }
+prost.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+futures.workspace = true
+inkluse-fixtures = { path = ".", features = ["signal-folder"] }
+libsignal-account-keys.workspace = true
+libsignal-core.workspace = true
+libsignal-message-backup.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

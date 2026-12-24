@@ -1,0 +1,339 @@
+{
+  "format": "inkluse-phone-states-1",
+  "buttons": {
+    "archive_now": "Archive now",
+    "continue_import": "Continue import",
+    "import_anyway": "Import anyway",
+    "share_diagnostic": "Share diagnostic",
+    "paste_archive_key": "Paste the archive key",
+    "paste_recovery_key": "Paste Signal's recovery key",
+    "choose_folder": "Choose Signal's folder",
+    "sign_in": "Sign in again",
+    "set_up_again": "Set up this phone again",
+    "turn_on_notifications": "Turn on notifications",
+    "keep_running": "Keep Inkluse running"
+  },
+  "first_look": {
+    "room": "The archive has room for {room_left} more at the server; the attachments take {attachment_bytes}.",
+    "room_short": "The archive has room for {room_left} more at the server, less than the {attachment_bytes} the attachments take: the import stops once it is full. The server's operator can give it more room before you start."
+  },
+  "diagnostic": {
+    "destination": "Paste it into a new issue at https://github.com/frederikberg/inkluse/issues. It holds no messages, names or keys."
+  },
+  "states": {
+    "ok": {
+      "from": "status",
+      "sentence": null,
+      "buttons": ["archive_now"],
+      "on_open": false,
+      "notify": "none",
+      "notification": null
+    },
+    "not_running": {
+      "from": "status",
+      "sentence": "Inkluse has not archived since {phone_day}. Tap Archive now, and leave the phone on the charger at night.",
+      "buttons": ["archive_now"],
+      "on_open": true,
+      "notify": "alarm",
+      "notification": {
+        "title": "Inkluse is not archiving",
+        "body": "Inkluse has not archived since {phone_day}. Open it to archive now."
+      }
+    },
+    "no_new_backup": {
+      "from": "status",
+      "sentence": "Signal has not written a backup since {source_day}. In Signal: Settings → Backups, check that backups are on and tap Back Up Now.",
+      "buttons": ["archive_now"],
+      "on_open": true,
+      "notify": "alarm",
+      "notification": {
+        "title": "Signal stopped making backups",
+        "body": "Signal has not written a backup since {source_day}. Open Signal → Settings → Backups."
+      }
+    },
+    "import_behind": {
+      "from": "status",
+      "sentence": null,
+      "buttons": [],
+      "on_open": false,
+      "notify": "alarm",
+      "notification": {
+        "title": "Inkluse is behind Signal's backup",
+        "body": "Inkluse has not archived Signal's backup since {source_day}. Open Inkluse to see why and continue."
+      }
+    },
+    "no_backup": {
+      "from": "reason",
+      "sentence": "Signal has not written a backup yet. In Signal: Settings → Backups → On-Device Backups, then tap Back Up Now and stay in Signal until it is done.",
+      "buttons": ["archive_now"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "signal_still_writing": {
+      "from": "reason",
+      "sentence": "Signal is still writing its backup. Keep Signal open until it says the backup is done; Inkluse archives the rest tonight, or now with Archive now.",
+      "buttons": ["archive_now"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "metered_network": {
+      "from": "reason",
+      "sentence": "Media waits for Wi-Fi. It goes up tonight on Wi-Fi and power, or now with Continue import once the phone is on Wi-Fi. To use mobile data, turn on Send media on mobile data.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "cancelled": {
+      "from": "reason",
+      "sentence": "The import stopped before it was done. It continues tonight, or now with Continue import.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "budget_spent": {
+      "from": "reason",
+      "sentence": "The import stopped before it was done. It continues tonight, or now with Continue import.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "budget_too_short": {
+      "from": "reason",
+      "sentence": "The nightly runs end before they get any further. Put the phone on the charger, open Inkluse and tap Continue import; it goes on while the screen is on.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse needs the app open",
+        "body": "The nightly runs end before they get any further. Open Inkluse on the charger to finish the import."
+      }
+    },
+    "breaker": {
+      "from": "reason",
+      "sentence": "{changed} of {known} archived messages look different in Signal's newest backup, more than usual. That usually means Signal changed something this version does not know yet: share the diagnostic. If Signal was updated recently and the messages look right in Signal, tap Import anyway.",
+      "buttons": ["share_diagnostic", "import_anyway"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse stopped before archiving",
+        "body": "Many archived messages look different in Signal's newest backup. Open Inkluse to decide."
+      }
+    },
+    "rotated_elsewhere": {
+      "from": "reason",
+      "sentence": "The archive got a new key on another device. Paste the archive key to continue.",
+      "buttons": ["paste_archive_key"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "The archive got a new key",
+        "body": "The archive got a new key on another device. Open Inkluse and paste the archive key to continue."
+      }
+    },
+    "revoked": {
+      "from": "reason",
+      "sentence": "This phone is marked lost in the archive's device list and adds nothing more to it. Set it up again with the archive key to archive from it.",
+      "buttons": ["set_up_again"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "This phone no longer archives",
+        "body": "This phone is marked lost in the archive's device list. Open Inkluse to set it up again."
+      }
+    },
+    "cannot_read_folder": {
+      "from": "reason",
+      "sentence": {
+        "ios": "Inkluse could not read Signal's backup folder. In Signal: Settings → Backups → On-Device Backups, choose On My iPhone → Inkluse as the folder again, then tap Continue import.",
+        "android": "Inkluse could not read Signal's backup folder. Choose the folder Signal backs up to again."
+      },
+      "buttons": ["choose_folder", "continue_import", "share_diagnostic"],
+      "on_open": true,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse cannot read Signal's backup",
+        "body": "Inkluse could not read Signal's backup folder. Open Inkluse to see what to choose again."
+      }
+    },
+    "folder_access_lost": {
+      "from": "reason",
+      "sentence": "Inkluse may no longer read the folder Signal backs up to. Choose the folder again.",
+      "buttons": ["choose_folder"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse lost access to Signal's folder",
+        "body": "Inkluse may no longer read Signal's backup folder. Open Inkluse to choose it again."
+      }
+    },
+    "cannot_read_while_locked": {
+      "from": "reason",
+      "sentence": "Signal's backup could not be read while the phone was locked. The next run tries again, or now with Continue import.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "wrong_signal_key": {
+      "from": "reason",
+      "sentence": "Signal's backup does not open with the recovery key Inkluse has. Paste Signal's current recovery key; Signal shows it under Settings → Backups → View recovery key.",
+      "buttons": ["paste_recovery_key"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Signal's recovery key changed",
+        "body": "Signal's backup does not open with the recovery key Inkluse has. Open Inkluse to paste the current one."
+      }
+    },
+    "signed_out": {
+      "from": "reason",
+      "sentence": "This phone was signed out of the Inkluse server. Sign in again.",
+      "buttons": ["sign_in"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse was signed out",
+        "body": "This phone was signed out of the Inkluse server. Open Inkluse to sign in again."
+      }
+    },
+    "vault_unreachable": {
+      "from": "reason",
+      "sentence": "The Inkluse server could not be reached. The import continues tonight, or now with Continue import.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "archive_full": {
+      "from": "reason",
+      "sentence": "The archive is full at the Inkluse server{room}. The server's operator can give it more room; then tap Continue import, or the import continues tonight.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "needs_you",
+      "notification": {
+        "title": "The archive is full",
+        "body": "The Inkluse server has no more room for this archive{room}. Its operator can give it more."
+      }
+    },
+    "vault_refused": {
+      "from": "reason",
+      "sentence": "The Inkluse server refused what this phone sent. The next run tries again, or now with Continue import; if it stays, the server's log says why.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "needs_you",
+      "notification": {
+        "title": "The Inkluse server refused the import",
+        "body": "The Inkluse server refused what this phone sent. Open Inkluse to try again."
+      }
+    },
+    "source_changed": {
+      "from": "reason",
+      "sentence": "Signal changed its backup while Inkluse read it. The import continues tonight, or now with Continue import.",
+      "buttons": ["continue_import"],
+      "on_open": true,
+      "notify": "none",
+      "notification": null
+    },
+    "unreadable_backup": {
+      "from": "reason",
+      "sentence": "Inkluse could not read Signal's backup: Signal may have changed its format. Share the diagnostic; it holds no messages, names or keys. An update of Inkluse that reads it continues from there.",
+      "buttons": ["share_diagnostic"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse cannot read Signal's backup",
+        "body": "Signal's newest backup breaks a rule of Inkluse's reader. Open Inkluse to share the diagnostic."
+      }
+    },
+    "frames_left_out": {
+      "from": "reason",
+      "sentence": "{items} of Signal's backup could not be read and are left out of the archive; everything else is archived. Share the diagnostic; an update of Inkluse reads them from Signal's next backup.",
+      "buttons": ["share_diagnostic", "archive_now"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse left part of Signal's backup out",
+        "body": "{items} of Signal's backup could not be read. Open Inkluse to share the diagnostic."
+      }
+    },
+    "storage_failed": {
+      "from": "reason",
+      "sentence": "Inkluse could not write its files on this phone, most likely because the storage is full. Free some space, then tap Continue import.",
+      "buttons": ["continue_import", "share_diagnostic"],
+      "on_open": true,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse cannot write on this phone",
+        "body": "Inkluse could not write its files, most likely because the phone's storage is full. Free some space, then open Inkluse."
+      }
+    },
+    "invalid_key": {
+      "from": "reason",
+      "sentence": "A key Inkluse keeps on this phone does not fit the archive. Set this phone up again with the archive key.",
+      "buttons": ["set_up_again", "share_diagnostic"],
+      "on_open": false,
+      "notify": "needs_you",
+      "notification": {
+        "title": "Inkluse cannot use its keys",
+        "body": "A key Inkluse keeps on this phone does not fit the archive. Open Inkluse to set it up again."
+      }
+    },
+    "setup_unfinished": {
+      "from": "app",
+      "sentence": null,
+      "buttons": [],
+      "on_open": false,
+      "notify": "app",
+      "notification": {
+        "title": "Inkluse is not set up yet",
+        "body": "Nothing is archived until setup is done. Open Inkluse to finish it."
+      }
+    },
+    "sign_in_ending": {
+      "from": "app",
+      "sentence": "This phone's sign-in ends around {ends}. Sign in again now, so the nightly runs go on.",
+      "buttons": ["sign_in"],
+      "on_open": false,
+      "notify": "app",
+      "notification": {
+        "title": "Sign in to Inkluse again soon",
+        "body": "This phone's sign-in ends around {ends}. Open Inkluse and sign in again before then."
+      }
+    },
+    "build_ending": {
+      "from": "app",
+      "sentence": "This test build of Inkluse stops working around {ends}. Open TestFlight and update Inkluse.",
+      "buttons": [],
+      "on_open": false,
+      "notify": "app",
+      "notification": {
+        "title": "This test build ends soon",
+        "body": "This test build of Inkluse stops working around {ends}. Open TestFlight and update Inkluse."
+      }
+    },
+    "notifications_off": {
+      "from": "app",
+      "sentence": "Notifications are off for Inkluse, so it cannot tell you when the archive stops. Turn them on.",
+      "buttons": ["turn_on_notifications"],
+      "on_open": false,
+      "notify": "none",
+      "notification": null
+    },
+    "may_be_paused": {
+      "from": "app",
+      "sentence": "Android pauses an app that is not opened for a few months, and Inkluse would stop archiving. Allow Inkluse to keep running.",
+      "buttons": ["keep_running"],
+      "on_open": false,
+      "notify": "app",
+      "notification": {
+        "title": "Android may pause Inkluse",
+        "body": "Android pauses apps that are not opened for months, and Inkluse would stop archiving. Open Inkluse to keep it running."
+      }
+    }
+  }
+}

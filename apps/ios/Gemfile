@@ -1,0 +1,4 @@
+source "https://rubygems.org"
+
+# Pinned here rather than installed with brew, so every Mac and CI resolve the same versions.
+gem "fastlane", "~> 2.228"

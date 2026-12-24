@@ -1,0 +1,8 @@
+// Linux only: the C side of the bindings from the host build. The header is
+// copied in by scripts/mobile/build-host.sh; the library is found through
+// -L and LD_LIBRARY_PATH.
+module InkluseMobileFFI {
+    header "InkluseMobileFFI.h"
+    link "inkluse_mobile"
+    export *
+}

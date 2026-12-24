@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The nightly run is a processing task; without this mode the system never launches it. -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>processing</string>
+    </array>
+    <!-- The nightly task, and the continued-processing tasks of a first import, which are
+         submitted under unique names below this prefix. -->
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>com.frederikberg.inkluse.nightly</string>
+        <string>com.frederikberg.inkluse.import.*</string>
+    </array>
+    <!-- The Documents folder appears in Files under On My iPhone, so Signal can be pointed at it
+         as its backup folder. -->
+    <key>UIFileSharingEnabled</key>
+    <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <true/>
+    <!-- Export compliance. The app contains the import library's own implementations of standard,
+         published algorithms (AES-GCM, SHA-2, Ed25519, the NIST hash-based signatures) and no
+         proprietary encryption, and its whole source is public. App Store Connect's flow places
+         industry-standard algorithms outside the operating system under "no documentation
+         required" except for distribution on the App Store in France, which needs a French
+         encryption declaration; this build is distributed through TestFlight only. A listing in
+         France changes this answer. -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+    <!-- When this build was made, for the warning before a test build expires. -->
+    <key>InkluseBuildDate</key>
+    <string>$(INKLUSE_BUILD_DATE)</string>
+</dict>
+</plist>

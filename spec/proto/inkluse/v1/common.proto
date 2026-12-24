@@ -1,0 +1,31 @@
+// Types shared by records, statements and text forms. See spec/format.md.
+syntax = "proto3";
+
+package inkluse.v1;
+
+// Three public keys of one signer (format.md §2.6). Hashed and signed as
+// ed25519 ‖ slh_dsa_sha2_192s ‖ slh_dsa_shake_192s, never as this message.
+message KeySet {
+  bytes ed25519 = 1;             // 32 bytes
+  bytes slh_dsa_sha2_192s = 2;   // 48 bytes
+  bytes slh_dsa_shake_192s = 3;  // 48 bytes
+}
+
+// Identifies one directory statement (format.md §9.1).
+message DirectoryPin {
+  uint64 version = 1;
+  bytes body_hash = 2;  // H2(directory body), 128 bytes
+}
+
+// One record position and its record hash RH (format.md §4.3).
+message RecordRef {
+  uint32 gen = 1;
+  uint32 epoch = 2;
+  uint32 seq = 3;
+  bytes record_hash = 4;  // 128 bytes
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_IMPORTER = 1;
+}
