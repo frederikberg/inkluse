@@ -24,7 +24,7 @@ uploads only the sealed bytes. On your computer, `inkluse` keeps a searchable co
 opens only while you hand it a read-only key.
 
 <p align="center">
-  <img src="docs/images/iphone-first-look-import-status.png" alt="Three iPhone screens: what Signal's backup holds before anything is uploaded, the first import running with the screen kept on, and the status after a run with media waiting for Wi-Fi and Continue import" width="85%">
+  <img src="docs/images/iphone-first-look-import-status.png" alt="Three iPhone screens: what Signal's backup holds before anything is uploaded, the first import running at step 1 of 3 with its progress ring, and the status after a run with media waiting for Wi-Fi and Continue import" width="85%">
 </p>
 
 ## Why

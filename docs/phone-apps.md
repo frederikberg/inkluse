@@ -52,7 +52,7 @@ sides do not see each other's files.
 
 ## Setting up the iPhone
 
-<p align="center"><img src="images/iphone-setup.png" alt="Three iPhone screens: the server address with Sign in, the new archive key with Copy and the paste field below it, and the four steps in Signal with the field for Signal's recovery key" width="85%"></p>
+<p align="center"><img src="images/iphone-setup.png" alt="Three iPhone screens: the server address with Sign in, the new archive key with Copy and the paste field below it, and the steps in Signal with the field for Signal's recovery key" width="85%"></p>
 
 The phone needs about fifteen minutes of your hands; then the first import runs on its own,
 which may take hours.
@@ -120,7 +120,7 @@ which may take hours.
 
 ## Setting up an Android phone
 
-<p align="center"><img src="images/android-signal-import-status.png" alt="Four Android screens: the steps in Signal with Start import, the import running with its progress bar, the status with media waiting for Wi-Fi and Continue import, and the status asking to keep Inkluse running" width="100%"></p>
+<p align="center"><img src="images/android-signal-import-status.png" alt="Four Android screens: what Signal's backup holds with Start import, the import running at step 3 of 3 with its progress bar, the status with media waiting for Wi-Fi and Continue import, and the status asking to keep Inkluse running" width="100%"></p>
 
 The steps are the same as on the iPhone, with these differences:
 
@@ -160,7 +160,7 @@ To bring the archive up to date at once, tap *Back Up Now* in Signal and wait un
 backup is done, then open Inkluse and tap *Archive now*. The text is in the archive within
 minutes.
 
-<p align="center"><img src="images/iphone-first-look-import-status.png" alt="Three iPhone screens: what Signal's backup holds before anything is uploaded, the first import running with the screen kept on, and the status after a run with media waiting for Wi-Fi and Continue import" width="85%"></p>
+<p align="center"><img src="images/iphone-first-look-import-status.png" alt="Three iPhone screens: what Signal's backup holds before anything is uploaded, the first import running at step 1 of 3 with its progress ring, and the status after a run with media waiting for Wi-Fi and Continue import" width="85%"></p>
 
 The main screen says where things stand:
 
