@@ -213,7 +213,9 @@ fn judged(device: Level, source: Level) -> Health {
     Health::Judged {
         device,
         source,
+        seal: Level::Fresh,
         failed: false,
+        behind_rotation: false,
     }
 }
 

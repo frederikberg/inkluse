@@ -302,23 +302,59 @@ pub fn device_retire(
     j: bool,
     device_hex: &str,
     lost: bool,
+    no_valid_seal: bool,
     yes: bool,
 ) -> Result<Code> {
     let device = device_id(device_hex)?;
     let mut a = acting(cfg)?;
-    confirm(
-        &if lost {
-            format!("Revoke device {device_hex} at its last valid seal and start a new generation.")
-        } else {
-            format!("Stop watching device {device_hex}; it stays enrolled.")
-        },
-        yes,
-    )?;
-    let action = if lost {
-        OtherAction::Revoke
+    let (question, action) = if lost {
+        // The cut the vault shows now; the act signs exactly this one or
+        // nothing.
+        let shown = owner::look(a.place.as_ref(), &a.owner, &mut a.memory).map_err(alarm)?;
+        let view = shown
+            .devices
+            .iter()
+            .find(|d| d.id == device)
+            .ok_or_else(|| Fail::usage(format!("device {device_hex} is not in the device list")))?;
+        let question = match (view.last_seal, view.last_seal_at_ms) {
+            (Some(p), Some(at)) => format!(
+                "Revoke device {device_hex} at its last valid seal ({}/{}/{}, {}) and start a new \
+                 generation. Everything it archived after that seal stops counting and leaves \
+                 every local copy: {}.",
+                p.generation,
+                p.epoch,
+                p.seq,
+                iso(at),
+                match (view.records_after_last_seal, view.last_checkpoint_at_ms) {
+                    (Some(n), _) => format!("{n} records"),
+                    (None, Some(t)) =>
+                        format!("its records up to its newest checkpoint, {}", iso(t)),
+                    (None, None) => "its records after it".into(),
+                }
+            ),
+            _ if view.has_records && !no_valid_seal => {
+                return Err(Fail::new(
+                    Code::Unverified,
+                    format!(
+                        "the vault holds records of device {device_hex} but shows no valid seal of \
+                         it: revoking it now drops everything it ever archived from every local \
+                         copy. Nothing was signed. If that is meant, add --no-valid-seal"
+                    ),
+                ));
+            }
+            _ => format!(
+                "Revoke device {device_hex} with no valid seal and start a new generation. \
+                 Nothing it ever archived counts any more, and it leaves every local copy."
+            ),
+        };
+        (question, OtherAction::RevokeAt(view.last_seal))
     } else {
-        OtherAction::StopWatching
+        (
+            format!("Stop watching device {device_hex}; it stays enrolled."),
+            OtherAction::StopWatching,
+        )
     };
+    confirm(&question, yes)?;
     let state = owner::retire(
         a.place.as_ref(),
         &a.owner,
@@ -380,6 +416,7 @@ pub fn redact(
         page_size: cfg.page_size,
         thresholds: cfg.thresholds,
         from_start: false,
+        accept_revocation: None,
     };
     let synced = inkluse_replica::sync::sync(&mut replica, store, &rk, &options, now)?;
     if !synced.report.findings.is_empty() {

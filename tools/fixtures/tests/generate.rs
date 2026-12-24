@@ -94,6 +94,8 @@ fn the_archive_verifies_with_the_counts_it_claims() {
     let thresholds = Thresholds {
         warning_ms: 48 * 3_600_000,
         alarm_ms: 72 * 3_600_000,
+        seal_warning_ms: 240 * 3_600_000,
+        seal_alarm_ms: 336 * 3_600_000,
         skew_ms: 300_000,
     };
     let report = reader
@@ -169,8 +171,8 @@ fn every_run_the_writer_wrote_follows_the_writer_rule() {
             });
             continue;
         }
-        unsealed = check_run(unsealed, epoch, RunEnd::Finished)
-            .or_else(|_| check_run(unsealed, epoch, RunEnd::Cancelled))
+        unsealed = check_run(unsealed, false, epoch, RunEnd::Finished)
+            .or_else(|_| check_run(unsealed, false, epoch, RunEnd::Cancelled))
             .unwrap_or_else(|e| panic!("epoch {i}: {e}"));
         runs += 1;
     }

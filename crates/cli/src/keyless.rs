@@ -130,16 +130,19 @@ pub fn status(cfg: &Config, j: bool) -> Result<Code> {
                 "not watched".to_owned()
             } else {
                 let h = &dev["verdict"]["health"];
+                let level = |k: &str| {
+                    h[k].as_str()
+                        .unwrap_or_else(|| h["state"].as_str().unwrap_or("?"))
+                        .to_owned()
+                };
                 format!(
-                    "phone clock {} ({}), source clock {} ({}){}",
+                    "phone clock {} ({}), source clock {} ({}), seal clock {} ({}){}",
                     clock(&dev["clock"]["checkpoint_wall_ms"]),
-                    h["device"]
-                        .as_str()
-                        .unwrap_or_else(|| h["state"].as_str().unwrap_or("?")),
+                    level("device"),
                     clock(&dev["clock"]["source_as_of_ms"]),
-                    h["source"]
-                        .as_str()
-                        .unwrap_or_else(|| h["state"].as_str().unwrap_or("?")),
+                    level("source"),
+                    clock(&dev["clock"]["newest_seal_wall_ms"]),
+                    level("seal"),
                     if h["failed"] == json!(true) {
                         ", last run failed"
                     } else {
@@ -151,6 +154,7 @@ pub fn status(cfg: &Config, j: bool) -> Result<Code> {
                 "device {}: {state}\n",
                 dev["device"].as_str().unwrap_or("")
             ));
+            s.extend(crate::read::behind_rotation_line(dev));
         }
         s
     });

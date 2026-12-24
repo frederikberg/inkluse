@@ -180,6 +180,8 @@ fn content(vault: &Path, read_key: &str) -> Content {
             &inkluse_client::clocks::Thresholds {
                 warning_ms: 1,
                 alarm_ms: 2,
+                seal_warning_ms: 1,
+                seal_alarm_ms: 2,
                 skew_ms: 300_000,
             },
             inkluse_client::now_ms(),

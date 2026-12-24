@@ -9,6 +9,7 @@ pub mod directory;
 pub mod entry;
 pub mod health;
 pub mod keys;
+pub mod local;
 pub mod pad;
 pub mod primitives;
 pub mod record;
@@ -56,10 +57,20 @@ pub fn decode_canonical<M: prost::Message + Default>(
     what: &'static str,
 ) -> Result<M, Error> {
     let m = M::decode(b).map_err(|_| Error::Malformed(what))?;
-    if m.encoded_len() != b.len() || m.encode_to_vec() != b {
+    // The re-encoding is wiped: some of these messages carry keys.
+    if m.encoded_len() != b.len() || *zeroize::Zeroizing::new(m.encode_to_vec()) != b {
         return Err(Error::Malformed(what));
     }
     Ok(m)
+}
+
+/// Wipes a byte field of a message that held a key, once it is no longer
+/// needed. A field whose buffer is shared is left to its other holder.
+pub fn wipe(b: prost::bytes::Bytes) {
+    use zeroize::Zeroize;
+    if let Ok(mut m) = b.try_into_mut() {
+        m.as_mut().zeroize();
+    }
 }
 
 /// Why bytes were refused. The variants name the rule, never secret material.

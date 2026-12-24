@@ -1,7 +1,7 @@
 //! The directory: verification against the owner anchor, the version chain,
 //! and the reader's choice of directory (spec/format.md §9.3, §10.3).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::keys::{DeviceId, KeySet, OwnerAnchor, tenant_id};
 use crate::proto::{self, DeviceStatus, GenerationStatus};
@@ -187,6 +187,17 @@ impl VerifiedDirectory {
             return Err(Error::Rule("directory entries are never removed"));
         }
         Ok(())
+    }
+}
+
+/// Notes when `d`, the next version of a chain read from version 1, retires
+/// a generation for the first time: its `issued_at_ms` (§6.3, a device
+/// behind a rotation). Generations already noted keep their time.
+pub fn note_retirements(retired: &mut BTreeMap<u32, i64>, d: &VerifiedDirectory) {
+    for (g, active) in &d.generations {
+        if !active {
+            retired.entry(*g).or_insert(d.issued_at_ms);
+        }
     }
 }
 

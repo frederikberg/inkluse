@@ -494,6 +494,91 @@ fn a_blob_secret_rests_only_sealed_under_the_local_key() {
     assert_ne!(*r.id(), pending.id);
 }
 
+/// Serves other bytes in `fault` on its second full read only: a read
+/// fault during the sealing pass of an upload.
+struct FaultyOnce {
+    reads: usize,
+    fault: std::ops::Range<u64>,
+    inner: Cursor<Vec<u8>>,
+}
+
+impl Read for FaultyOnce {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let at = self.inner.position();
+        let n = self.inner.read(buf)?;
+        if self.reads == 2 {
+            for (i, b) in buf[..n].iter_mut().enumerate() {
+                if self.fault.contains(&(at + i as u64)) {
+                    *b ^= 0xff;
+                }
+            }
+        }
+        Ok(n)
+    }
+}
+
+impl Seek for FaultyOnce {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        if pos == SeekFrom::Start(0) && self.inner.position() > 0 {
+            self.reads += 1;
+        }
+        self.inner.seek(pos)
+    }
+}
+
+/// A chunk sealed from bytes a read fault changed is at the vault when the
+/// run ends; the next run seals it from the right bytes under the same key
+/// and nonce, and so sends neither it nor anything after it, and starts the
+/// file over under a new id and secret. An unfinished upload an earlier
+/// version left, which kept no hashes of what it sent, starts over too.
+#[test]
+fn a_resumed_upload_never_sends_two_plaintexts_under_one_chunk_key() {
+    let w = world();
+    let tmp = tempfile::tempdir().unwrap();
+    let inner = store_v1(tmp.path());
+    let store = Wrap::new(&inner);
+    // The run ends before chunk 2 goes out.
+    *store.on_chunk.lock().unwrap() = Box::new(|i| {
+        if i == 2 {
+            Err(Error::Transport("the run ended".into()))
+        } else {
+            Ok(())
+        }
+    });
+    let sd = writer_dir(tmp.path(), "a");
+    let file = file_of(3);
+    let mut wr = DeviceWriter::open(&sd, &store, &w.a, vec![w.rk1.clone()], config()).unwrap();
+    let mut faulty = FaultyOnce {
+        reads: 0,
+        fault: (1 << 20) + 10..(1 << 20) + 20,
+        inner: Cursor::new(file.clone()),
+    };
+    assert!(wr.put_blob(&mut faulty, &[]).is_err());
+    let pending = wr.pending_blob().unwrap();
+    assert_eq!(pending.next_chunk, 2);
+    drop(wr);
+    let earlier = tmp.path().join("earlier");
+    copy_tree(&sd, &earlier);
+    *store.on_chunk.lock().unwrap() = Box::new(|_| Ok(()));
+
+    let mut wr = DeviceWriter::open(&sd, &store, &w.a, vec![w.rk1.clone()], config()).unwrap();
+    let r = wr.put_blob(&mut Cursor::new(file.clone()), &[]).unwrap();
+    assert_ne!(*r.id(), pending.id, "started over");
+    let mut out = Vec::new();
+    inkluse_client::blobs::read_blob(&inner, &r, &mut out).unwrap();
+    assert_eq!(out, file);
+
+    // The same progress without the hashes of what it sent.
+    let state = earlier.join("writer.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    v["blob"].as_object_mut().unwrap().remove("sent");
+    std::fs::write(&state, v.to_string()).unwrap();
+    let mut wr = DeviceWriter::open(&earlier, &store, &w.a, vec![w.rk1.clone()], config()).unwrap();
+    assert_eq!(wr.pending_blob().map(|p| p.id), Some(pending.id));
+    let again = wr.put_blob(&mut Cursor::new(file), &[]).unwrap();
+    assert_ne!(*again.id(), pending.id);
+}
+
 /// Serves one content on the first full read and another after.
 struct Changing {
     reads: usize,

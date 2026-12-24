@@ -156,6 +156,7 @@ fn primitives() {
             88,
         ),
         derivation(&k, b"", "redaction-note", vec![b"1".to_vec()], 64),
+        derivation(&k, b"", "local-seal", vec![b"blob-secret".to_vec()], 64),
     ];
     let lens: Vec<Value> = [
         0u64,
@@ -2615,11 +2616,12 @@ fn scenario_vectors() {
     let mut unsealed = false;
     let mut runs_json = Vec::new();
     for (recs, end) in &honest_runs {
-        let after_run = check_run(unsealed, recs, *end).unwrap();
+        let after_run = check_run(unsealed, false, recs, *end).unwrap();
         let h = Header::parse(recs[0]).unwrap();
         runs_json.push(json!({
             "epoch": [h.generation, h.epoch], "records": recs.iter().map(hx).collect::<Vec<_>>(),
-            "end": end_name(*end), "unsealed_before": unsealed, "unsealed_after": after_run,
+            "end": end_name(*end), "unsealed_before": unsealed, "seal_due": false,
+            "unsealed_after": after_run,
         }));
         unsealed = after_run;
     }
@@ -2651,36 +2653,62 @@ fn scenario_vectors() {
     let f_a_after_mark = close_a(Kind::Seal, &m_a1);
     let m_a_final = close_a(Kind::Mark, &s_a);
     let s_b_final = close_b(Kind::Seal);
-    let runs_invalid: Vec<(usize, Vec<&Vec<u8>>, RunEnd, &str)> = vec![
+    let runs_invalid: Vec<(usize, Vec<&Vec<u8>>, bool, RunEnd, &str)> = vec![
         (
             0,
             vec![&o_a, &s_a, &e_a, &m_a_final],
+            false,
             RunEnd::Finished,
             "a run closes with a mark while an entry stands unsealed",
         ),
         (
             0,
             vec![&o_a, &m_a1, &e_a, &f_a_after_mark],
+            false,
             RunEnd::Finished,
             "a run that begins while an entry stands unsealed opens with a mark",
         ),
         (
             0,
             vec![&o_a, &s_a, &e_a, &f_a],
+            false,
             RunEnd::Cancelled,
             "a cancelled run closes with a seal",
         ),
         (
             2,
             vec![&o_b, &s_b_final],
+            false,
             RunEnd::Finished,
             "a run closes with a seal while no entry stands unsealed",
         ),
+        (
+            2,
+            vec![&o_b, &m_b],
+            true,
+            RunEnd::Finished,
+            "a run closes with a mark while a seal is due",
+        ),
     ];
+    // The same idle run when a seal is due by the writer's interval: it
+    // closes with a seal, and a cancelled one still with a mark.
+    let runs_seal_due: Vec<(Vec<&Vec<u8>>, RunEnd)> = vec![
+        (vec![&o_b, &s_b_final], RunEnd::Finished),
+        (vec![&o_b, &m_b], RunEnd::Cancelled),
+    ];
+    let mut runs_seal_due_json = Vec::new();
+    for (recs, end) in &runs_seal_due {
+        assert_eq!(check_run(false, true, recs, *end), Ok(false));
+        runs_seal_due_json.push(json!({
+            "after_runs": 4, "unsealed_before": false, "seal_due": true,
+            "records": recs.iter().map(hx).collect::<Vec<_>>(), "end": end_name(*end),
+            "unsealed_after": false,
+        }));
+    }
     let mut runs_invalid_json = Vec::new();
-    for (k, recs, end, reason) in &runs_invalid {
+    for (k, recs, due, end, reason) in &runs_invalid {
         let before = *k == 0;
-        let err = check_run(before, recs, *end).unwrap_err();
+        let err = check_run(before, *due, recs, *end).unwrap_err();
         assert_eq!(err, Error::Rule(reason), "{reason}");
         for judge in [&reader, &vault] {
             let mut h = after(4, judge);
@@ -2691,7 +2719,7 @@ fn scenario_vectors() {
         }
         runs_invalid_json.push(json!({
             "after_runs": if *k == 0 { 3 } else { 4 }, "unsealed_before": before,
-            "records": recs.iter().map(hx).collect::<Vec<_>>(), "end": end_name(*end),
+            "seal_due": due, "records": recs.iter().map(hx).collect::<Vec<_>>(), "end": end_name(*end),
             "vault_refuses": false, "reader_refuses": false, "reason": reason,
         }));
     }
@@ -2701,15 +2729,20 @@ fn scenario_vectors() {
     let reference = Thresholds {
         warning_ms: 48 * HOUR,
         alarm_ms: 72 * HOUR,
+        seal_warning_ms: 240 * HOUR,
+        seal_alarm_ms: 336 * HOUR,
         skew_ms: 300_000,
     };
     let tight = Thresholds {
         warning_ms: 12 * HOUR,
         alarm_ms: 24 * HOUR,
+        seal_warning_ms: 36 * HOUR,
+        seal_alarm_ms: 48 * HOUR,
         skew_ms: 300_000,
     };
     let newest_msg = Record::parse(&r[13]).unwrap().checkpoint_msg().unwrap();
     let newest = NewestCheckpoint {
+        generation: Header::parse(&r[13]).unwrap().generation,
         wall_time_ms: newest_msg.wall_time_ms,
         source_as_of_ms: newest_msg.raw.source_as_of_ms,
         last_import: proto::ImportResult::try_from(newest_msg.raw.last_import).unwrap(),
@@ -2721,11 +2754,15 @@ fn scenario_vectors() {
         revoked: false,
         enrolled_at_ms: enrolled,
         newest,
+        newest_seal_ms: newest.map(|c| c.wall_time_ms),
+        generation_retired_at_ms: None,
     };
     let judged = |device: Level, source: Level, failed: bool| Health::Judged {
         device,
         source,
+        seal: Fresh,
         failed,
+        behind_rotation: false,
     };
     use Level::{Alarm, Fresh, Warning};
     let judge_cases: Vec<(DeviceState, Thresholds, i64, Health, &str)> = vec![
@@ -2839,13 +2876,106 @@ fn scenario_vectors() {
             judged(Fresh, Fresh, true),
             "the last import failed",
         ),
+        (
+            DeviceState {
+                newest_seal_ms: Some(w - 192 * HOUR - 1),
+                ..state(Some(newest))
+            },
+            reference,
+            w + 48 * HOUR,
+            Health::Judged {
+                device: Fresh,
+                source: Warning,
+                seal: Warning,
+                failed: false,
+                behind_rotation: false,
+            },
+            "the seal clock past its warning threshold",
+        ),
+        (
+            DeviceState {
+                newest_seal_ms: Some(w - 336 * HOUR - 1),
+                ..state(Some(newest))
+            },
+            reference,
+            w,
+            Health::Judged {
+                device: Fresh,
+                source: Fresh,
+                seal: Alarm,
+                failed: false,
+                behind_rotation: false,
+            },
+            "fresh marks and no seal for longer than the seal alarm threshold",
+        ),
+        (
+            DeviceState {
+                newest_seal_ms: None,
+                ..state(Some(newest))
+            },
+            reference,
+            enrolled + 336 * HOUR + 1,
+            Health::Judged {
+                device: Alarm,
+                source: Alarm,
+                seal: Alarm,
+                failed: false,
+                behind_rotation: false,
+            },
+            "no seal: the seal clock is the enrolment time",
+        ),
+        (
+            DeviceState {
+                generation_retired_at_ms: Some(w - 48 * HOUR - 1),
+                ..state(Some(newest))
+            },
+            reference,
+            w + HOUR,
+            Health::Judged {
+                device: Fresh,
+                source: Fresh,
+                seal: Fresh,
+                failed: false,
+                behind_rotation: true,
+            },
+            "a checkpoint in a retired generation, written later than the warning threshold after the retirement",
+        ),
+        (
+            DeviceState {
+                generation_retired_at_ms: Some(w - 48 * HOUR),
+                ..state(Some(newest))
+            },
+            reference,
+            w + HOUR,
+            judged(Fresh, Fresh, false),
+            "a checkpoint in a retired generation within the warning threshold after the retirement",
+        ),
+        (
+            DeviceState {
+                generation_retired_at_ms: Some(w - 100 * HOUR),
+                ..state(Some(NewestCheckpoint {
+                    last_import: proto::ImportResult::Failed,
+                    ..newest
+                }))
+            },
+            reference,
+            w + HOUR,
+            judged(Fresh, Fresh, true),
+            "the one failed seal of a writer without the new generation's key is not behind a rotation",
+        ),
     ];
     let level_name = |l: Level| match l {
         Fresh => "fresh",
         Warning => "warning",
         Alarm => "alarm",
     };
-    let thresholds_json = |t: &Thresholds| json!({"warning_ms": t.warning_ms, "alarm_ms": t.alarm_ms, "skew_ms": t.skew_ms});
+    let thresholds_json = |t: &Thresholds| {
+        json!({
+            "warning_ms": t.warning_ms, "alarm_ms": t.alarm_ms,
+            "seal_warning_ms": t.seal_warning_ms, "seal_alarm_ms": t.seal_alarm_ms,
+            "skew_ms": t.skew_ms,
+        })
+    };
     let mut judge_json = Vec::new();
     for (d, t, now, want, reason) in &judge_cases {
         assert_eq!(health::judge(d, t, *now), *want, "{reason}");
@@ -2855,9 +2985,12 @@ fn scenario_vectors() {
             Health::Judged {
                 device,
                 source,
+                seal,
                 failed,
+                behind_rotation,
             } => json!({
-                "verdict": "judged", "device": level_name(*device), "source": level_name(*source), "failed": failed,
+                "verdict": "judged", "device": level_name(*device), "source": level_name(*source),
+                "seal": level_name(*seal), "failed": failed, "behind_rotation": behind_rotation,
             }),
         };
         judge_json.push(json!({
@@ -2865,8 +2998,11 @@ fn scenario_vectors() {
             "device": {
                 "watched": d.watched, "revoked": d.revoked, "enrolled_at_ms": d.enrolled_at_ms,
                 "newest": d.newest.map(|c| json!({
-                    "wall_time_ms": c.wall_time_ms, "source_as_of_ms": c.source_as_of_ms, "last_import": c.last_import as i32,
+                    "generation": c.generation, "wall_time_ms": c.wall_time_ms,
+                    "source_as_of_ms": c.source_as_of_ms, "last_import": c.last_import as i32,
                 })),
+                "newest_seal_ms": d.newest_seal_ms,
+                "generation_retired_at_ms": d.generation_retired_at_ms,
             },
             "now_ms": now, "health": health, "reason": reason,
         }));
@@ -2889,7 +3025,7 @@ fn scenario_vectors() {
     freeze(
         "scenario.json",
         json!({
-            "description": "One tenant: three directory versions, one device's stream over two generations in four batches, a redaction with its sealed note and tombstone, a revocation, a directory version that switches the device to not watched, purge and claim statements, the stream's epochs as runs under the writer rule with two more runs after it, and the judge rule at two threshold pairs; and, each valid but for the one rule its reason names, batches, records, entries, directory chains, statements, revocations, text forms and runs a reader must refuse (spec/format.md §1, §4–§6, §8–§11). Byte strings are hex; positions are [gen, epoch, seq]. A batch item is a record, a tombstone, or record_zeros (a header followed by zero bytes up to len).",
+            "description": "One tenant: three directory versions, one device's stream over two generations in four batches, a redaction with its sealed note and tombstone, a revocation, a directory version that switches the device to not watched, purge and claim statements, the stream's epochs as runs under the writer rule with two more runs after it and the last of them again with a seal due, and the judge rule at two threshold pairs; and, each valid but for the one rule its reason names, batches, records, entries, directory chains, statements, revocations, text forms and runs a reader must refuse (spec/format.md §1, §4–§6, §8–§11). Byte strings are hex; positions are [gen, epoch, seq]. A batch item is a record, a tombstone, or record_zeros (a header followed by zero bytes up to len).",
             "owner_keys": keyset_json(&f.owner.key_set()),
             "owner_anchor": hx(oa),
             "tenant": hx(f.tenant),
@@ -2925,6 +3061,7 @@ fn scenario_vectors() {
             "directory_not_watched": not_watched_json,
             "runs": runs_json,
             "runs_invalid": runs_invalid_json,
+            "runs_seal_due": runs_seal_due_json,
             "judge_cases": judge_json,
         }),
     );

@@ -31,6 +31,9 @@ pub struct Options {
     /// reordered past the end or broke (`Waiting`, `Refused`) are not asked
     /// for again otherwise; what was verified before comes as repeats.
     pub from_start: bool,
+    /// The device whose revocation this sync applies even where it cuts
+    /// below a seal the copy verified in full: the owner confirmed it.
+    pub accept_revocation: Option<DeviceId>,
 }
 
 /// What one sync did.
@@ -44,6 +47,9 @@ pub struct Synced {
 }
 
 /// A reader for `bundle` that continues from the state the replica holds.
+/// An index keeps no content of other devices, so its reader applies every
+/// revocation as the device list names it; a full copy's stops at one that
+/// cuts below a seal it verified in full.
 pub fn reader(
     replica: &Replica,
     bundle: &ReadKey,
@@ -52,7 +58,7 @@ pub fn reader(
     let state = replica
         .state(STATE_KEY)
         .map_err(|e| inkluse_client::Error::Consumer(Box::new(e)))?;
-    Reader::new(
+    let mut reader = Reader::new(
         ReaderConfig {
             owner_anchor: bundle.owner_anchor,
             keys: bundle.keys.clone(),
@@ -60,7 +66,11 @@ pub fn reader(
             page_size,
         },
         state.as_deref(),
-    )
+    )?;
+    if replica.profile() == crate::Profile::Index {
+        reader.follow_revocations();
+    }
+    Ok(reader)
 }
 
 /// Syncs everything `store` holds after the replica's last commit into it.
@@ -81,6 +91,9 @@ pub fn sync(
     let mut reader = reader(replica, bundle, options.page_size)?;
     if options.from_start {
         reader.reset_cursor();
+    }
+    if let Some(d) = options.accept_revocation {
+        reader.accept_revocation(d);
     }
     let mut feed = Feed::new(replica);
     let report = reader.sync(store, &mut feed, &options.thresholds, now_ms)?;

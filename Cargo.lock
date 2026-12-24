@@ -1623,7 +1623,6 @@ dependencies = [
 name = "inkluse-client"
 version = "0.2.1"
 dependencies = [
- "chacha20poly1305",
  "inkluse-client",
  "inkluse-core",
  "prost",
@@ -1700,7 +1699,6 @@ dependencies = [
 name = "inkluse-import"
 version = "0.2.1"
 dependencies = [
- "chacha20poly1305",
  "inkluse-client",
  "inkluse-core",
  "inkluse-fixtures",
@@ -1715,6 +1713,7 @@ dependencies = [
  "serde_json5",
  "tempfile",
  "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]

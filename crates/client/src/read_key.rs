@@ -31,12 +31,18 @@ impl ReadKey {
             .keys
             .iter()
             .map(|k| {
-                let key: [u8; 64] = k.reader_key.as_ref().try_into().map_err(|_| {
-                    Error::Format(inkluse_core::Error::Malformed("read key generation key"))
-                })?;
-                Ok(ReaderKey::from_bytes(k.generation, key)?)
+                let key = zeroize::Zeroizing::new(
+                    <[u8; 64]>::try_from(k.reader_key.as_ref()).map_err(|_| {
+                        Error::Format(inkluse_core::Error::Malformed("read key generation key"))
+                    })?,
+                );
+                Ok(ReaderKey::from_bytes(k.generation, *key)?)
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>();
+        for k in b.keys {
+            inkluse_core::wipe(k.reader_key);
+        }
+        let keys = keys?;
         let floor = b
             .floor
             .as_ref()

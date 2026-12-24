@@ -5,7 +5,7 @@
 //!   or content;
 //! - `passes.json`: how far the passes over the snapshot being imported got
 //!   ([`Passes`]). It holds frame numbers and the scan's counts; the counts
-//!   per chat, which name each chat by its identifier, are sealed under a key
+//!   per chat, which name each chat by its identifier, are under a local seal
 //!   of the read key. Never a key or content.
 //!
 //! Both are written with mode 0600. Neither ever stops a run: a value this
@@ -20,15 +20,14 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use chacha20poly1305::XChaCha20Poly1305;
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use inkluse_client::clocks::{Level, Thresholds};
 use inkluse_client::store::Quota;
 use inkluse_core::keys::ReaderKey;
-use inkluse_core::primitives::os_random;
+use inkluse_core::local::{IMPORT_CHATS, open_local, seal_local};
 use inkluse_core::text::{b64url_decode, b64url_encode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
+use zeroize::Zeroizing;
 
 use crate::{Breaker, Error, Reason, RunResult};
 
@@ -36,8 +35,6 @@ const FILE: &str = "import.json";
 const PASSES: &str = "passes.json";
 /// Where a run-state file that does not parse is set aside.
 const UNREADABLE: &str = "import.json.unreadable";
-/// Associated data of the sealed counts per chat.
-const CHATS_AAD: &[u8] = b"inkluse import passes chats";
 
 /// A value this version cannot read, as an unknown reason's name, reads as
 /// none.
@@ -359,46 +356,17 @@ impl Passes {
     }
 }
 
-/// The counts per chat sealed under `key` for a fresh salt.
+/// The counts per chat under a local seal of `key` (format §10.5).
 fn seal_chats(chats: &Chats, key: &ReaderKey) -> String {
-    let salt: [u8; 32] = os_random();
-    let nonce: [u8; 24] = os_random();
-    let lc = key.local_key(&salt);
-    let msg = serde_json::to_vec(chats).expect("serializable");
-    let ct = XChaCha20Poly1305::new_from_slice(lc.as_slice())
-        .expect("32-byte key")
-        .encrypt(
-            (&nonce).into(),
-            Payload {
-                msg: &msg,
-                aad: CHATS_AAD,
-            },
-        )
-        .expect("XChaCha20-Poly1305 takes any length");
-    b64url_encode(&[salt.as_slice(), &nonce, &ct].concat())
+    let msg = Zeroizing::new(serde_json::to_vec(chats).expect("serializable"));
+    b64url_encode(&seal_local(key, IMPORT_CHATS, &[], &msg))
 }
 
 /// The counts per chat `sealed` holds; none when they do not open under
-/// `key` (the archive got a new key generation since) or do not parse.
+/// `key` (the archive got a new key generation since, or an earlier version
+/// sealed them otherwise) or do not parse.
 fn open_chats(sealed: &str, key: &ReaderKey) -> Option<Chats> {
-    let b = b64url_decode(sealed).ok()?;
-    if b.len() < 56 {
-        return None;
-    }
-    let (salt, rest) = b.split_at(32);
-    let (nonce, ct) = rest.split_at(24);
-    let nonce: &[u8; 24] = nonce.try_into().expect("24 bytes");
-    let lc = key.local_key(salt.try_into().expect("32 bytes"));
-    let msg = XChaCha20Poly1305::new_from_slice(lc.as_slice())
-        .expect("32-byte key")
-        .decrypt(
-            nonce.into(),
-            Payload {
-                msg: ct,
-                aad: CHATS_AAD,
-            },
-        )
-        .ok()?;
+    let msg = open_local(key, IMPORT_CHATS, &[], &b64url_decode(sealed).ok()?).ok()?;
     serde_json::from_slice(&msg).ok()
 }
 
@@ -626,5 +594,32 @@ mod tests {
         // the passes start again.
         let fresh = load(&key(2));
         assert!(!fresh.scan_done && fresh.scan.chats.is_empty());
+    }
+
+    /// Version 0.2.1 sealed the counts per chat with one cipher; this one
+    /// does not open them and starts the passes again, under the same key.
+    #[test]
+    fn a_pass_record_of_version_0_2_1_starts_the_passes_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = include_str!("../tests/fixtures/state-0.2.1/passes.json");
+        fs::write(dir.path().join(PASSES), text).unwrap();
+        let old: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert!(old["chats"].is_string() && old["scan_done"] == true);
+        let keys: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/state-0.2.1/keys.json"
+        ))
+        .unwrap();
+        let rk = inkluse_client::read_key::ReadKey::from_text(keys["read_key"].as_str().unwrap())
+            .unwrap();
+        let tables: Vec<u32> = serde_json::from_value(old["tables"].clone()).unwrap();
+        let read = Passes::load(
+            dir.path(),
+            old["tag"].as_str().unwrap(),
+            tables,
+            false,
+            &rk.keys[0],
+        )
+        .unwrap();
+        assert!(!read.scan_done && read.scan.chats.is_empty());
     }
 }

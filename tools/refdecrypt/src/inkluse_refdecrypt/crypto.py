@@ -30,6 +30,7 @@ DERIVATION_LENGTHS = {
     "rec": 88,
     "chunk": 88,
     "redaction-note": 64,
+    "local-seal": 64,
 }
 
 

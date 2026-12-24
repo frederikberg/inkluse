@@ -57,6 +57,15 @@
   alarm_hours: 72,
   skew_minutes: 10,
 
+  // A finished run closes with a seal, two hash-based signatures, once the
+  // newest seal is older than this, even with nothing new to seal: what the
+  // computer's seal clock judges. Where this library judges a device's seal
+  // clock, a seal older than the first is a warning, older than the second an
+  // alarm; the phone's own status shows neither.
+  seal_every_hours: 168,
+  seal_warning_hours: 240,
+  seal_alarm_hours: 336,
+
   // A notification that stands (a stale clock, a state only the person can
   // end) is due again this long after its last time, for as long as it
   // stands.

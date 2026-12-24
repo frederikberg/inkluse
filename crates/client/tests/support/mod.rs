@@ -28,9 +28,13 @@ pub const T0: i64 = 1_796_083_200_000;
 pub const MIN: i64 = 60_000;
 pub const HOUR: i64 = 3_600_000;
 
+pub const DAY: i64 = 24 * HOUR;
+
 pub const THRESHOLDS: Thresholds = Thresholds {
     warning_ms: 48 * HOUR,
     alarm_ms: 72 * HOUR,
+    seal_warning_ms: 10 * DAY,
+    seal_alarm_ms: 14 * DAY,
     skew_ms: 5 * MIN,
 };
 
@@ -238,6 +242,7 @@ pub fn config() -> WriterConfig {
     WriterConfig {
         software: "test 0".into(),
         batch_bytes: 4096,
+        seal_every_ms: 7 * DAY,
     }
 }
 
@@ -513,7 +518,7 @@ pub fn check_runs(records: &[Vec<u8>], ends: &[Option<RunEnd>]) -> bool {
     let mut unsealed = false;
     for (i, (epoch, end)) in epochs.iter().zip(ends).enumerate() {
         unsealed = match end {
-            Some(end) => check_run(unsealed, epoch, *end)
+            Some(end) => check_run(unsealed, false, epoch, *end)
                 .unwrap_or_else(|e| panic!("epoch {i}, {end:?}: {e}")),
             None => epoch.iter().fold(unsealed, |u, r| {
                 stands_unsealed(u, inkluse_core::record::Header::parse(r).unwrap().kind)

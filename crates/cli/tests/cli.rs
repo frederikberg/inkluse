@@ -583,6 +583,7 @@ fn write(phone: &Signer, state: &Path, vault: &Path, read_key: &str, frames: &[V
     let config = WriterConfig {
         software: "cli test".into(),
         batch_bytes: 64 * 1024,
+        seal_every_ms: 7 * 86_400_000,
     };
     let mut w = DeviceWriter::open(state, &store, phone, rk.keys, config).unwrap();
     let now = inkluse_client::now_ms();

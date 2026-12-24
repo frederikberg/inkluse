@@ -28,6 +28,9 @@ pub struct Config {
     pub budget_receive_seconds: u64,
     pub warning_hours: i64,
     pub alarm_hours: i64,
+    pub seal_warning_hours: i64,
+    pub seal_alarm_hours: i64,
+    pub seal_every_hours: i64,
     pub skew_minutes: i64,
     pub notify_repeat_hours: i64,
     pub setup_reminder_hours: i64,
@@ -51,8 +54,16 @@ impl Config {
         Thresholds {
             warning_ms: self.warning_hours * 3_600_000,
             alarm_ms: self.alarm_hours * 3_600_000,
+            seal_warning_ms: self.seal_warning_hours * 3_600_000,
+            seal_alarm_ms: self.seal_alarm_hours * 3_600_000,
             skew_ms: self.skew_minutes * 60_000,
         }
+    }
+
+    /// How old the newest seal may get before a finished run closes with a
+    /// seal even with nothing unsealed.
+    pub fn seal_every(&self) -> i64 {
+        self.seal_every_hours * 3_600_000
     }
 
     /// How often a notification that stands is due again.

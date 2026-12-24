@@ -154,9 +154,11 @@ RK[g]      = PRF2(K,  Label("reader", u32(g)),                               64)
   LC       = PRF2(RK[g], Label("local", install_salt),                       32)    SQLCipher key
 ```
 
-`install_salt` is 32 bytes from the operating system, stored in clear beside the replica. `LC` uses
-the newest generation in the local copy's read key; after a rotation the replica is re-keyed to the new
-generation's `LC` when it is next opened.
+`install_salt` is 32 bytes from the operating system, stored in clear beside the replica. `LC` keys
+the local copy's SQLCipher database and nothing else; it uses the newest generation in the local
+copy's read key, and after a rotation the replica is re-keyed to the new generation's `LC` when it
+is next opened. SQLCipher encrypts with AES-256 alone: the local copy is the one store that rests on
+a single cipher. The small secrets a client keeps beside it are local seals (§10.5).
 
 ### 3.3 Owner keys from seeds
 
@@ -361,10 +363,12 @@ keys (seal); its keys come from the directory (§9).
   never grants class full, and a verdict records which signatures it checked, so a head persisted
   from it keeps that. There is no third class: records not under a checkpoint are never applied.
 - **Writer rule.** A writer writes one epoch per run (one pass over its source) and seals by what
-  stands unsealed, never by the clock. An entry of the device's stream **stands unsealed** while no
-  seal follows it in chain order.
-  - A run's closing checkpoint, the epoch's final one, is a seal when an entry stands unsealed, and
-    a mark otherwise.
+  stands unsealed, and by its seal clock once that is older than its **seal interval**, a
+  writer's configured duration below the judges' seal warning threshold (reference value 7 days).
+  An entry of the device's stream **stands unsealed** while no seal follows it in chain order. A
+  seal is **due** while the device's seal clock (below) is older than the seal interval.
+  - A run's closing checkpoint, the epoch's final one, is a seal when an entry stands unsealed or a
+    seal is due, and a mark otherwise.
   - A run that begins while an entry stands unsealed makes its first checkpoint a seal, if it has
     the time a seal takes.
   - A writer that is cancelled closes with a mark; its next run then begins with an entry
@@ -377,15 +381,31 @@ keys (seal); its keys come from the directory (§9).
   means last in chain order, never the largest time. A newest checkpoint whose wall time is ahead
   of the judge's own clock (beyond a configured skew) makes the device **unverified**. Only
   devices whose directory entry is `watched` are judged; revoked devices are not judged.
-- **Judge rule.** A judge holds two thresholds in its configuration, a warning and an alarm (the
-  reference values are 48 and 72 hours). Each of a device's two clocks is **fresh** while
-  `now − clock` is at most the warning threshold, a **warning** while it is at most the alarm
+- **Judge rule.** A judge holds two pairs of thresholds in its configuration, each a warning and an
+  alarm: one for the device and source clocks (reference values 48 and 72 hours), one for the seal
+  clock (reference values 10 and 14 days). Each of a device's three clocks is **fresh** while
+  `now − clock` is at most its warning threshold, a **warning** while it is at most its alarm
   threshold, and an **alarm** beyond.
   - The **device clock** is the wall time of the device's newest checkpoint, or the device's
     `enrolled_at_ms` while it has none.
   - The **source clock** is the newest checkpoint's `source_as_of_ms`, or the device's
     `enrolled_at_ms` while that is 0 or there is no checkpoint. A newest checkpoint whose
     `last_import` is `FAILED` makes the source **failed** whatever the clock says.
+  - The **seal clock** is the wall time of the device's newest seal whose three signatures the
+    judge verified, or the device's `enrolled_at_ms` while there is none. A seal checked with
+    Ed25519 alone does not move it.
+  - A device is **behind a rotation** when its newest checkpoint lies in a generation that the
+    judge's directory retires, its `last_import` is not `FAILED`, and its wall time is later than
+    the warning threshold after the `issued_at_ms` of the first directory version that retires that
+    generation. Every read key issued before that version reads what the device writes. A writer
+    that sees the rotation moves to the new generation, or writes its one `FAILED` seal (§10.1);
+    one that keeps writing in the old generation was not shown the directory.
+- **What the seal clock bounds.** Marks and opens carry Ed25519 alone. Were Ed25519 broken, whoever
+  holds the vault could drop a device's newest records and append forged marks with fresh times,
+  or, holding a read key as well, forged entries under them: the device and source clocks stay
+  fresh. Seals carry both hash-based signatures as well, so the seal clock keeps aging, and such a
+  stretch goes at most the seal warning threshold without a warning and the seal alarm threshold
+  without an alarm (with the reference values, 10 and 14 days after the device's newest seal).
 
 ## 7. Blobs
 
@@ -528,7 +548,13 @@ that position with exactly that `rh`; otherwise none of it counts, and with "non
 reader refuses a batch that holds the named position with another kind or another `rh`, and
 every batch of a device revoked with "none"; of a batch that crosses the named seal, the records
 after it are left out.
-Records after the named seal that a replica had applied are retracted at its next sync.
+Records after the named seal that a replica had applied are retracted at its next sync, with one
+exception: a revocation whose cut lies below a seal the replica verified with all three signatures
+(with "none": any such seal) stops its sync and retracts nothing until the replica's owner accepts
+it. The acting client names the seal its store shows; one that remembers nothing cannot tell an
+older seal from the newest, and the replica that verified the newer one is where that shows. An
+acting client refuses "none" for a stream its store holds records of, unless the owner asks for
+exactly that cut.
 
 ## 10. Writer and reader rules
 
@@ -536,8 +562,10 @@ Records after the named seal that a replica had applied are retracted at its nex
 
 The device's signing keys come from the writer's caller. State directory (excluded from backups
 and volume snapshots, mode 0700): the outbox of finished records, marks and seals included; the
-highest directory version seen; the progress of an unfinished blob (§7.3: its id, its `BS` sealed
-under `LC`, `h`, the next chunk). In memory only: `EK`. Every record, checkpoints included, is in
+highest directory version seen; the progress of an unfinished blob (§7.3: its id, its `BS` under a
+local seal (§10.5), `h`, the next chunk, and `H2` of the sealed chunks before and at the next chunk,
+kept before that chunk is sent; a resumed upload sends neither unless it seals them to the same
+bytes, and otherwise starts over under a new blob id and `BS`). In memory only: `EK`. Every record, checkpoints included, is in
 the outbox and synced to disk before it is uploaded, and the writer's position `(next seq, t, u)`,
 with whether an entry stands unsealed (§6.3), is always recomputed from the outbox, never kept
 beside it, so no crash point can produce two different signed records at one position.
@@ -625,6 +653,25 @@ new and is reported as such.
 A mirror checks each blob against the `hc` the vault lists, never deletes an object because the
 source stopped listing it, never applies a purge, and applies redactions only as §8 says.
 
+### 10.5 Local seals
+
+A small secret that a client keeps in its state directory (a blob secret of an unfinished upload,
+the import's counts per chat) is sealed under a key of the read key with both ciphers, the way a
+redaction note is:
+
+```
+LS    = PRF2(RK[g], Label("local-seal", use), 64)
+aad   = Label("local-seal-aad", use, context)
+salt  = KDF2(PRF2(LS, Label("salt-key"), 64), ikm = r ‖ aad ‖ H2(p), Label("salt"), 32)
+k_a ‖ n_a ‖ k_b ‖ n_b = PRF2(LS, Label("rec", salt), 88)
+local = salt ‖ AES-256-GCM.Seal(k_b, n_b, aad, ChaCha20-Poly1305.Seal(k_a, n_a, aad, p))
+```
+
+`r` is 32 bytes from the operating system, `g` a generation the client's read key holds, and `p`
+the secret, unpadded. `use` and its context are `blob-secret` with the blob id, or `import-chats`
+with an empty context. A local seal never leaves the device; under another generation, use or
+context it does not open, and the client then starts that work again.
+
 ## 11. Text forms
 
 Every secret or exchanged object has one text form:
@@ -668,12 +715,12 @@ reused.
 | `owner-slh` | scheme, part | owner SLH-DSA seeds | 24 |
 | `reader` | u32 g | `RK[g]` | 64 |
 | `writer` | device id | `W[d,g]` | 64 |
-| `local` | install salt | `LC` | 32 |
+| `local` | install salt | `LC`, the local copy's SQLCipher key | 32 |
 | `next` | — | `C[e+1]` | 64 |
 | `epoch` | tenant, device, u32 gen, u32 e, u8 suite | `EK[e]` | 64 |
-| `salt-key` | — | `SK` (under `EK` or `NK`) | 64 |
-| `salt` | — | entry and note salt | 32 |
-| `rec` | salt | entry and note keys | 88 |
+| `salt-key` | — | `SK` (under `EK`, `NK` or `LS`) | 64 |
+| `salt` | — | entry, note and local seal salt | 32 |
+| `rec` | salt | entry, note and local seal keys | 88 |
 | `chunk` | blob id, u32 i, u32 N, u8 final | chunk keys | 88 |
 | `chunk-aad` | blob id, u32 i, u32 N, u8 final | chunk associated data | — |
 | `owner` | owner key set | `OA` (`H2t`, 64) | — |
@@ -689,6 +736,8 @@ reused.
 | `call-link` | call link root key | stable call link id (`H2t`, 32) | — |
 | `redaction-note` | statement name | `NK` | 64 |
 | `redaction-note-aad` | tenant, statement name | note associated data | — |
+| `local-seal` | use | `LS` | 64 |
+| `local-seal-aad` | use, context | local seal associated data | — |
 | `custom-color` | canonical color | stable custom color id (`H2t`, 32) | — |
 | `text-check` | prefix, payload | text form check (`H2t`, 4) | — |
 
@@ -724,4 +773,4 @@ SLH-DSA signature are refused by readers alone.
 | `ed25519.json` | the strict checks of §2.6, among them cases a permissive verifier accepts |
 | `keys.json` | the derivation tree from the archive key to owner keys, `OA`, tenant id, reader, writer, chain, epoch and local keys, device ids, `u_{-1}` |
 | `blobs.json` | sealed blobs, two two-chunk blobs given by a byte pattern, blobs to refuse, references to refuse before any blob is read |
-| `scenario.json` | one tenant: read key, three directory versions, one device's stream over two generations in four batches with the head after each, the entries' derivations, a redaction with its note and tombstone, a revocation cutting the last batch, a directory version that switches the device to not watched, purge and claim statements, text forms. The stream's epochs as runs under the writer rule (`runs`: the end of each, and whether an entry stands unsealed before and after it), followed by two runs in the last `batches_valid` item; the judge rule at two configured threshold pairs (`judge_cases`). To refuse: batches (after a number of the honest ones; an item is a `record`, a `tombstone`, or `record_zeros`, a header followed by zero bytes up to `len`), records and tombstones, entries, notes, directory chains, single statements, revocations (the honest batch refused under each), text forms, and runs that break the writer rule (`runs_invalid`, after a number of the runs; every judge accepts their records, only the writer rule refuses them). `batches_valid` holds batches outside the honest stream that every judge accepts |
+| `scenario.json` | one tenant: read key, three directory versions, one device's stream over two generations in four batches with the head after each, the entries' derivations, a redaction with its note and tombstone, a revocation cutting the last batch, a directory version that switches the device to not watched, purge and claim statements, text forms. The stream's epochs as runs under the writer rule (`runs`: the end of each, whether an entry stands unsealed before and after it, and whether a seal was due), followed by two runs in the last `batches_valid` item, and the last of them again when a seal is due (`runs_seal_due`); the judge rule at two configured threshold sets (`judge_cases`: the three clocks and a device behind a rotation). To refuse: batches (after a number of the honest ones; an item is a `record`, a `tombstone`, or `record_zeros`, a header followed by zero bytes up to `len`), records and tombstones, entries, notes, directory chains, single statements, revocations (the honest batch refused under each), text forms, and runs that break the writer rule (`runs_invalid`, after a number of the runs; every judge accepts their records, only the writer rule refuses them). `batches_valid` holds batches outside the honest stream that every judge accepts |

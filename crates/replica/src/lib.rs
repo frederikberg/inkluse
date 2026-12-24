@@ -284,14 +284,18 @@ pub fn salt_path(path: &Path) -> PathBuf {
     PathBuf::from(p)
 }
 
+/// `PRAGMA <verb> = "x'<hex>'";`, built in place: the string never grows
+/// past its capacity, so no unwiped copy of the key is left behind.
 #[cfg(feature = "sqlcipher")]
-fn key_pragma(key: &[u8; 32]) -> Zeroizing<String> {
-    let mut s = Zeroizing::new(String::with_capacity(80));
-    s.push_str("PRAGMA key = \"x'");
+fn key_pragma(verb: &str, key: &[u8; 32]) -> Zeroizing<String> {
+    use std::fmt::Write;
+    let mut s = Zeroizing::new(String::with_capacity(96));
+    write!(s, "PRAGMA {verb} = \"x'").expect("a string");
     for b in key {
-        s.push_str(&format!("{b:02x}"));
+        write!(s, "{b:02x}").expect("a string");
     }
     s.push_str("'\";");
+    debug_assert!(s.len() <= 96);
     s
 }
 
@@ -308,7 +312,7 @@ fn open_file(
         // SQLCipher logs to standard error by default, a wrong key as a line
         // per page it fails to authenticate; the caller reports the error.
         conn.execute_batch("PRAGMA cipher_log_level = NONE;")?;
-        conn.execute_batch(&key_pragma(key))?;
+        conn.execute_batch(&key_pragma("key", key))?;
     }
     match conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
         r.get::<_, i64>(0)
@@ -375,8 +379,7 @@ impl Replica {
                     }
                 }
                 let conn = opened.ok_or(Error::WrongKey)?;
-                let rekey = key_pragma(&key);
-                conn.execute_batch(&rekey.replacen("PRAGMA key", "PRAGMA rekey", 1))?;
+                conn.execute_batch(&key_pragma("rekey", &key))?;
                 conn
             }
             Err(e) => return Err(e),

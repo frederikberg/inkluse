@@ -10,10 +10,10 @@
 //! - `writer.json`: how many outbox records the store holds and, for a
 //!   caller that keeps them until its index learned them, how many of those
 //!   it learned; the source clock, the newest seal time, a generation the writer waits for, and the
-//!   progress of an unfinished blob (its id, `BS` sealed under `LC`, `h`, the
-//!   caller's own hash of the file, the next chunk);
-//! - `directory.stmt`: the highest directory version seen;
-//! - `local.salt`: 32 random bytes, the install salt of this state's `LC`.
+//!   progress of an unfinished blob (its id, `BS` under a local seal, `h`, the
+//!   caller's own hash of the file, the next chunk and the hashes of the
+//!   sealed chunks around it);
+//! - `directory.stmt`: the highest directory version seen.
 //!
 //! The position, and whether an entry stands unsealed, are always
 //! recomputed from the outbox.
@@ -21,31 +21,30 @@
 //! A run is [`DeviceWriter::start`], appends and [`DeviceWriter::flush`]es,
 //! and [`DeviceWriter::finish`]: its first checkpoint is a seal when it began
 //! with an entry unsealed, and its closing checkpoint follows
-//! [`inkluse_core::writer::closing_kind`]. The writer never seals by the
-//! clock.
+//! [`inkluse_core::writer::closing_kind`]: a seal when an entry stands
+//! unsealed, or when the newest seal is older than
+//! [`WriterConfig::seal_every_ms`].
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use chacha20poly1305::XChaCha20Poly1305;
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use inkluse_core::blob::{BlobRef, CHUNK, chunk_count, chunk_len, seal_chunk};
 use inkluse_core::directory::VerifiedDirectory;
 use inkluse_core::keys::{DeviceId, OwnerAnchor, ReaderKey, TenantId, tenant_id};
+use inkluse_core::local::{BLOB_SECRET, open_local, seal_local};
 use inkluse_core::primitives::{Key, os_random};
 use inkluse_core::proto::{self, ImportResult};
 use inkluse_core::record::{Header, Kind, Pin};
 use inkluse_core::sig::Signer;
 use inkluse_core::text::{b64url_decode, b64url_encode, hex_decode, hex_encode};
 use inkluse_core::writer::{
-    CheckpointInput, Refusal, RunEnd, Writer, on_refusal, recompute, stands_unsealed,
+    CheckpointInput, Refusal, RunEnd, Writer, on_refusal, recompute, seal_due, stands_unsealed,
 };
 use inkluse_core::{Error as FormatError, h2};
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroizing;
 
 use crate::cancel::Cancel;
 use crate::directory::{current_version, fetch_versions};
@@ -60,9 +59,6 @@ const BLOB_ATTEMPTS: usize = 3;
 const OUTBOX: &str = "outbox.seg";
 const STATE: &str = "writer.json";
 const DIRECTORY_FILE: &str = "directory.stmt";
-const SALT_FILE: &str = "local.salt";
-/// Associated data of a blob secret sealed under `LC`, before the blob id.
-const SECRET_AAD: &[u8] = b"inkluse blob secret";
 
 /// What a writer is configured with besides its state directory.
 #[derive(Clone, Debug)]
@@ -72,6 +68,9 @@ pub struct WriterConfig {
     /// A non-final mark is written and the batch uploaded once this many
     /// record bytes wait; the vault's batch limit must be above it.
     pub batch_bytes: usize,
+    /// A run closes with a seal, even with nothing unsealed, once the newest
+    /// seal is older than this (§6.3); below the judges' seal warning.
+    pub seal_every_ms: i64,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -98,10 +97,10 @@ struct Persisted {
 struct BlobProgress {
     /// Hex.
     id: String,
-    /// The generation whose `LC` seals the secret.
+    /// The generation whose read key seals the secret.
     generation: u32,
-    /// base64url of a 24-byte nonce and the XChaCha20-Poly1305 sealing of
-    /// `BS` under `LC`, with the blob id in the associated data.
+    /// base64url of `BS` under a local seal of that generation's read key
+    /// (§10.5), with the blob id as its context.
     sealed_secret: String,
     /// base64url of `h`.
     plaintext_hash: String,
@@ -111,6 +110,12 @@ struct BlobProgress {
     chunk_count: u32,
     /// Chunks `0 .. next_chunk` are stored.
     next_chunk: u32,
+    /// base64url of `H2` of the sealed chunks `next_chunk − 1` (when there
+    /// is one) and `next_chunk`, kept before `next_chunk` is sent: a resumed
+    /// upload sends neither again unless it seals them to the same bytes, so
+    /// no key and nonce ever meet two plaintexts.
+    #[serde(default)]
+    sent: Vec<String>,
     /// base64url of `HC` once the vault completed the blob: kept until the
     /// entry naming the blob is in the outbox, so that a process ended
     /// before it does not upload the file again.
@@ -135,8 +140,18 @@ pub struct PendingBlob {
 /// How an upload attempt ended.
 enum Upload {
     Done([u8; 128]),
-    /// The vault no longer holds the unfinished upload.
+    /// The vault no longer holds the unfinished upload, or the file seals
+    /// to other chunks than the ones sent before: it starts over.
     Dropped,
+}
+
+/// Where a persisted upload resumes: its id and `BS`, the next chunk, and
+/// the hashes of the sealed chunks that may be at the vault already.
+struct Resume {
+    id: BlobId,
+    bs: Key,
+    start: u32,
+    sent: Vec<[u8; 128]>,
 }
 
 /// Where a writer stands, for status output.
@@ -173,7 +188,6 @@ pub struct DeviceWriter<'a> {
     opened_here: bool,
     /// This run began with an entry unsealed: its first checkpoint is a seal.
     seal_first: bool,
-    salt: [u8; 32],
     cancel: Option<Cancel>,
 }
 
@@ -185,16 +199,12 @@ impl<'a> DeviceWriter<'a> {
             .mode(0o700)
             .create(dir)
             .map_err(|e| Error::io(dir, e))?;
-        let salt = dir.join(SALT_FILE);
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&salt)
-            .map_err(|e| Error::io(&salt, e))?;
-        f.write_all(&os_random::<32>())
-            .and_then(|_| f.sync_all())
-            .map_err(|e| Error::io(&salt, e))?;
+        if dir.join(STATE).exists() {
+            return Err(Error::io(
+                dir.join(STATE),
+                std::io::Error::from(std::io::ErrorKind::AlreadyExists),
+            ));
+        }
         let state = serde_json::to_vec(&Persisted::default()).expect("serializable");
         write_atomic_here(dir, &dir.join(STATE), &state)
     }
@@ -211,11 +221,6 @@ impl<'a> DeviceWriter<'a> {
     ) -> Result<Self> {
         let signer = signer.clone();
         let device = signer.key_set().device_id();
-        let salt_path = dir.join(SALT_FILE);
-        let salt: [u8; 32] = fs::read(&salt_path)
-            .map_err(|e| Error::io(&salt_path, e))?
-            .try_into()
-            .map_err(|_| Error::Protocol(format!("{} is not 32 bytes", salt_path.display())))?;
         let oa = *store.owner_anchor();
         let tenant = tenant_id(&oa);
 
@@ -278,7 +283,6 @@ impl<'a> DeviceWriter<'a> {
             writer: None,
             opened_here: false,
             seal_first: false,
-            salt,
             cancel: None,
         };
         if !w.outbox.is_empty() {
@@ -500,7 +504,8 @@ impl<'a> DeviceWriter<'a> {
         let len = inkluse_core::pad::padded_len(4 + entry.len() as u64) as usize
             + inkluse_core::record::ENTRY_OVERHEAD;
         if self.writer_mut()?.must_close(len, now_ms) {
-            let kind = self.writer_mut()?.closing_kind(RunEnd::Finished);
+            let due = self.seal_due(now_ms);
+            let kind = self.writer_mut()?.closing_kind(due, RunEnd::Finished);
             self.checkpoint(kind, true, now_ms)?;
             self.upload()?;
             self.start(now_ms)?;
@@ -540,7 +545,8 @@ impl<'a> DeviceWriter<'a> {
             return self.upload();
         }
         if self.writer_mut()?.must_close(0, now_ms) {
-            let kind = self.writer_mut()?.closing_kind(RunEnd::Finished);
+            let due = self.seal_due(now_ms);
+            let kind = self.writer_mut()?.closing_kind(due, RunEnd::Finished);
             self.checkpoint(kind, true, now_ms)?;
         } else {
             let kind = if self.seal_first {
@@ -553,8 +559,9 @@ impl<'a> DeviceWriter<'a> {
         self.upload()
     }
 
-    /// Ends the run: the closing checkpoint is a seal when an entry stands
-    /// unsealed and the run finished, a mark otherwise (§6.3). A run that
+    /// Ends the run: the closing checkpoint is a seal when the run finished
+    /// and an entry stands unsealed or a seal is due, a mark otherwise
+    /// (§6.3). A run that
     /// finished without opening an epoch writes an open and its closing
     /// checkpoint, so the device clock moves. The closing record is in the
     /// outbox before anything is sent; a cancelled run does not send it,
@@ -566,9 +573,26 @@ impl<'a> DeviceWriter<'a> {
             }
             self.start(now_ms)?;
         }
-        let kind = self.writer_mut()?.closing_kind(end);
+        let due = self.seal_due(now_ms);
+        let kind = self.writer_mut()?.closing_kind(due, end);
         self.checkpoint(kind, true, now_ms)?;
         self.upload_unless_cancelled()
+    }
+
+    /// Whether the seal clock (the newest seal, or the enrolment while there
+    /// is none) is older than the configured interval.
+    fn seal_due(&self, now_ms: i64) -> bool {
+        let enrolled = self
+            .directory
+            .as_ref()
+            .and_then(|d| d.device(&self.device))
+            .map_or(now_ms, |e| e.enrolled_at_ms);
+        seal_due(
+            self.state.newest_seal_wall_ms,
+            enrolled,
+            self.config.seal_every_ms,
+            now_ms,
+        )
     }
 
     fn upload_unless_cancelled(&mut self) -> Result<()> {
@@ -609,16 +633,22 @@ impl<'a> DeviceWriter<'a> {
         let mut last_err = None;
         let mut resume = self.resumable(&h, size);
         for _ in 0..BLOB_ATTEMPTS {
-            let (id, bs, start) = match resume.take() {
+            let r = match resume.take() {
                 Some(r) => r,
                 None => {
                     let id: [u8; 16] = os_random();
                     let bs = Key::from_bytes(os_random());
                     self.begin_progress(&id, &bs, &h, source_hash, size, n)?;
-                    (id, bs, 0)
+                    Resume {
+                        id,
+                        bs,
+                        start: 0,
+                        sent: Vec::new(),
+                    }
                 }
             };
-            match self.upload_blob(file, size, n, &bs, &id, &h, start, true) {
+            let (id, bs) = (r.id, r.bs.clone());
+            match self.upload_blob(file, size, n, &bs, &id, &h, Some(&r)) {
                 Ok(Upload::Done(hc)) => {
                     if let Some(p) = self.state.blob.as_mut() {
                         p.next_chunk = n;
@@ -660,7 +690,7 @@ impl<'a> DeviceWriter<'a> {
             .map_err(|e| Error::io("blob source", e))?;
         let h = hash_file(file, size)?;
         let n = chunk_count(size)?;
-        match self.upload_blob(file, size, n, &bs, &id, &h, 0, false)? {
+        match self.upload_blob(file, size, n, &bs, &id, &h, None)? {
             Upload::Done(hc) => Ok(BlobRef::new(id, bs, h, hc, size, n)?),
             Upload::Dropped => Err(Error::Protocol(
                 "the vault does not hold the chunks it stored".into(),
@@ -686,35 +716,36 @@ impl<'a> DeviceWriter<'a> {
     fn completed(&self, h: &[u8; 128], size: u64) -> Option<(BlobId, Key, [u8; 128])> {
         let hc = self.state.blob.as_ref()?.completed.as_deref()?;
         let hc = b64url_decode(hc).ok()?.try_into().ok()?;
-        let (id, bs, _) = self.resumable(h, size)?;
-        Some((id, bs, hc))
+        let r = self.resumable(h, size)?;
+        Some((r.id, r.bs, hc))
     }
 
-    /// The id, `BS` and next chunk of the persisted upload, if it is of this
-    /// file and its secret opens under a key this writer holds.
-    fn resumable(&self, h: &[u8; 128], size: u64) -> Option<(BlobId, Key, u32)> {
+    /// Where the persisted upload resumes, if it is of this file and its
+    /// secret opens under a key this writer holds. An upload that has sent a
+    /// chunk but kept no hashes of it (an earlier version's) starts over.
+    fn resumable(&self, h: &[u8; 128], size: u64) -> Option<Resume> {
         let p = self.state.blob.as_ref()?;
         let pending = self.pending_blob()?;
         if pending.plaintext_hash != *h || pending.size != size {
             return None;
         }
-        let lc = self.key(p.generation)?.local_key(&self.salt);
         let sealed = b64url_decode(&p.sealed_secret).ok()?;
-        let (nonce, ct) = sealed.split_at_checked(24)?;
-        let plain = Zeroizing::new(
-            XChaCha20Poly1305::new_from_slice(lc.as_slice())
-                .ok()?
-                .decrypt(
-                    nonce.try_into().ok()?,
-                    Payload {
-                        msg: ct,
-                        aad: &secret_aad(&pending.id),
-                    },
-                )
-                .ok()?,
-        );
+        let plain = open_local(self.key(p.generation)?, BLOB_SECRET, &pending.id, &sealed).ok()?;
         let bs: [u8; 64] = plain.as_slice().try_into().ok()?;
-        Some((pending.id, Key::from_bytes(bs), p.next_chunk))
+        let sent = p
+            .sent
+            .iter()
+            .map(|s| b64url_decode(s).ok()?.try_into().ok())
+            .collect::<Option<Vec<[u8; 128]>>>()?;
+        if p.completed.is_none() && sent.len() != usize::from(p.next_chunk > 0) + 1 {
+            return None;
+        }
+        Some(Resume {
+            id: pending.id,
+            bs: Key::from_bytes(bs),
+            start: p.next_chunk,
+            sent,
+        })
     }
 
     /// Persists a fresh upload's progress before its first chunk.
@@ -735,39 +766,33 @@ impl<'a> DeviceWriter<'a> {
             .filter(|g| self.key(*g).is_some())
             .or_else(|| self.keys.iter().map(ReaderKey::generation).max())
             .ok_or_else(|| Error::WriterStopped("the read key holds no generation key".into()))?;
-        let lc = self
-            .key(generation)
-            .expect("a held generation")
-            .local_key(&self.salt);
-        let nonce: [u8; 24] = os_random();
-        let ct = XChaCha20Poly1305::new_from_slice(lc.as_slice())
-            .expect("32-byte key")
-            .encrypt(
-                (&nonce).into(),
-                Payload {
-                    msg: bs.as_bytes(),
-                    aad: &secret_aad(id),
-                },
-            )
-            .expect("XChaCha20-Poly1305 takes 64 bytes");
+        let sealed = seal_local(
+            self.key(generation).expect("a held generation"),
+            BLOB_SECRET,
+            id,
+            bs.as_bytes(),
+        );
         self.state.blob = Some(BlobProgress {
             id: hex_encode(id),
             generation,
-            sealed_secret: b64url_encode(&[nonce.as_slice(), &ct].concat()),
+            sealed_secret: b64url_encode(&sealed),
             plaintext_hash: b64url_encode(h),
             source_hash: hex_encode(source_hash),
             size,
             chunk_count: n,
             next_chunk: 0,
+            sent: Vec::new(),
             completed: None,
         });
         self.save_state()
     }
 
-    /// Seals every chunk and uploads those from `start` on; the one before
-    /// `start`, stored by an earlier attempt, is sent again to learn whether
-    /// the vault still holds the upload. With `persist`, the next chunk is
-    /// saved after each stored one.
+    /// Seals every chunk and uploads those from `resume.start` on; the one
+    /// before it, stored by an earlier attempt, is sent again to learn
+    /// whether the vault still holds the upload. Before a chunk is sent, the
+    /// hashes of it and of the one before are persisted with the progress;
+    /// a resumed upload whose chunks seal to other bytes than those hashes
+    /// sends nothing and starts over. Without `resume`, nothing is persisted.
     #[allow(clippy::too_many_arguments)]
     fn upload_blob<F: Read + Seek>(
         &mut self,
@@ -777,15 +802,16 @@ impl<'a> DeviceWriter<'a> {
         bs: &Key,
         id: &[u8; 16],
         h: &[u8; 128],
-        start: u32,
-        persist: bool,
+        resume: Option<&Resume>,
     ) -> Result<Upload> {
+        let start = resume.map_or(0, |r| r.start);
         file.seek(SeekFrom::Start(0))
             .map_err(|e| Error::io("blob source", e))?;
         let mut again = h2_stream();
         let mut hc = h2_stream();
         let mut read = 0u64;
         let mut complete = false;
+        let mut previous: Option<[u8; 128]> = None;
         for i in 0..n {
             let len = chunk_len(size, i)?;
             let mut chunk = vec![0u8; len];
@@ -795,15 +821,36 @@ impl<'a> DeviceWriter<'a> {
             again.update(&chunk[..from_file]);
             read += from_file as u64;
             let sealed = seal_chunk(bs, id, h, i, n, &chunk)?;
+            let sealed_hash = h2(&sealed);
             hc.update(&sealed);
+            let before = std::mem::replace(&mut previous, Some(sealed_hash));
             if complete || i + 1 < start {
                 continue;
             }
+            // The chunks an earlier attempt may have sent: the same bytes, or
+            // nothing goes out.
+            if let Some(r) = resume.filter(|r| r.start > 0 || !r.sent.is_empty()) {
+                let k = (i + 1 - r.start.max(1)) as usize;
+                if i <= r.start && r.sent.get(k).is_some_and(|s| *s != sealed_hash) {
+                    return Ok(Upload::Dropped);
+                }
+            }
             self.check_cancel()?;
             let probe = i + 1 == start;
+            if resume.is_some() && !probe && !complete {
+                if let Some(p) = self.state.blob.as_mut() {
+                    p.next_chunk = i;
+                    p.sent = before
+                        .iter()
+                        .chain([&sealed_hash])
+                        .map(|x| b64url_encode(x))
+                        .collect();
+                }
+                self.save_state()?;
+            }
             match self.store.put_chunk(&self.device, id, i, &sealed)? {
                 ChunkAnswer::Stored(_) if probe => return Ok(Upload::Dropped),
-                ChunkAnswer::Stored(s) | ChunkAnswer::AlreadyStored(s) if s == h2(&sealed) => {}
+                ChunkAnswer::Stored(s) | ChunkAnswer::AlreadyStored(s) if s == sealed_hash => {}
                 ChunkAnswer::BlobComplete => complete = true,
                 _ => {
                     return Err(Error::Protocol(format!(
@@ -811,12 +858,6 @@ impl<'a> DeviceWriter<'a> {
                         hex_encode(id)
                     )));
                 }
-            }
-            if persist && !probe && !complete {
-                if let Some(p) = self.state.blob.as_mut() {
-                    p.next_chunk = i + 1;
-                }
-                self.save_state()?;
             }
         }
         if again.finish() != *h {
@@ -1111,10 +1152,6 @@ impl<'a> DeviceWriter<'a> {
         let bytes = serde_json::to_vec(&self.state).expect("serializable");
         write_atomic_here(&self.dir, &self.dir.join(STATE), &bytes)
     }
-}
-
-fn secret_aad(id: &BlobId) -> Vec<u8> {
-    [SECRET_AAD, id.as_slice()].concat()
 }
 
 fn foreign(head: Option<StoredHead>) -> Error {
