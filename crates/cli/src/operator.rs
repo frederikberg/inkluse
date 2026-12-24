@@ -151,7 +151,10 @@ pub fn invite(
     });
     let code_on_stdout = matches!(sink, None | Some(Place::Std));
     emit_beside(j, "operator-invite", doc, code_on_stdout, |d| {
-        let mut s = pairs(d, &["vault", "expires_at", "note"]);
+        let mut s = pairs(d, &["vault", "expires_at"]);
+        if d["note"].is_string() {
+            s.push_str(&pairs(d, &["note"]));
+        }
         s.push_str(&format!(
             "quota: {}\n",
             show_size(d["quota_bytes"].as_u64().unwrap_or(0))
