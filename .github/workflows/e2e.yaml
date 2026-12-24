@@ -201,7 +201,7 @@ jobs:
             echo
             echo "| Part | Result |"
             echo "|---|---|"
-            echo "| Steps 1 to 7 on Linux: Signal's folder, the vault, the phone library, inkluse, the reference reader | $PROOF |"
+            echo "| Steps 1 to 8 on Linux: Signal's folder, the vault, the phone library, inkluse, the reference reader, an invited second person | $PROOF |"
             echo "| Step 3, Android app on the emulator against the vault | $ANDROID |"
             echo "| Step 3, iPhone app on the simulator against the mock vault | $IPHONE |"
             echo

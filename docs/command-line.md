@@ -86,11 +86,12 @@ not a member of the archive can be let in as a reader with `inkluse members add 
 | the read key | `sync`, `search`, `read`, `chats`, `people`, `stats`, `sql`, `schema`, `media get`, `verify --blobs`, `export`, `debug changed` |
 | the archive key | `init`, `read-key`, `rotate`, `device list`, `device retire`, `redact`, `purge` |
 | an importer computer | `import`, `signal-key derive` |
+| a sign-in the vault lists as an operator | `operator invite`, `operator archives`, `operator quota` ([below](#running-a-vault)) |
 
 `inkluse --help` and `inkluse <command> --help` describe every option. The local copy holds the
 text of the archive: `search`, `read`, `chats`, `people`, `stats`, `sql` and `schema` read only
 the local copy and work without the vault. `sync`, `status`, `mirror`, `verify`, `members`, the
-owner commands, and `media get` and `export` contact the vault. Attachments stay at the vault and
+owner and operator commands, and `media get` and `export` contact the vault. Attachments stay at the vault and
 are fetched when `media get` or `export` asks for them, so the computer holds no copy of a file
 unless `inkluse mirror --to <dir>` keeps one ([below](#copies-and-checks)).
 
@@ -168,6 +169,28 @@ terminal; `--yes` skips the question.
   copies, Signal's own folder) keep the message.
 - `inkluse purge` deletes the archive and everything the vault stores of it. A folder vault is
   deleted by deleting the folder.
+
+## Running a vault
+
+Whoever runs a vault lists their own sign-in in its `auth.operator_subjects`
+([self-hosting.md](self-hosting.md#operators-invites-and-archives)). With that sign-in and no key,
+`inkluse` makes invite codes and looks after how much room each archive has; none of it reads an
+archive. Set `vault` to the vault's address (or pass `--vault`) and sign in with `inkluse login`.
+
+- `inkluse operator invite` makes a code that lets one other person create one archive, and prints
+  it alone on standard output, ready to paste into a message or pipe on (`--to <sink>` sends it
+  elsewhere instead). The vault shows a code only once; it creates one archive and expires after
+  `--days`. The archive gets `--quota`, given in bytes or as a size such as `500 MB` or `50 GiB`.
+  Both defaults are `[operator]` in [`config/cli.toml`](../config/cli.toml). `--note` keeps a note
+  with the invite at the vault, such as whom it is for.
+- `inkluse operator archives` lists every archive of the vault: when it was created, how much it
+  holds, its quota, and its id.
+- `inkluse operator quota <archive> <size>` sets one archive's quota, the archive named by its id
+  as `operator archives` shows it.
+
+A sign-in the vault does not list as an operator gets the vault's refusal and exit 1. Who gets
+an invite, and what else they need, is in
+[self-hosting.md](self-hosting.md#inviting-someone).
 
 ## The daily check
 
