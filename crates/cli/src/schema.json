@@ -124,7 +124,7 @@
     },
     "health": {
       "type": "object",
-      "description": "the judge's answer for one device: not judged (revoked, not watched), unverified (a signed time ahead of this computer's clock), or both clocks judged",
+      "description": "the judge's answer for one device: not judged (revoked, not watched), unverified (a signed time ahead of this computer's clock), or judged: its phone, source and seal clocks, whether its last run failed, and whether it writes on under a key generation the device list retired (behind_rotation: a read key from before that rotation reads what it writes)",
       "properties": {
         "state": {
           "enum": [
@@ -147,7 +147,17 @@
             "alarm"
           ]
         },
+        "seal": {
+          "enum": [
+            "fresh",
+            "warning",
+            "alarm"
+          ]
+        },
         "failed": {
+          "type": "boolean"
+        },
+        "behind_rotation": {
           "type": "boolean"
         }
       },
@@ -210,7 +220,10 @@
               "phone_clock_alarm",
               "source_clock_warning",
               "source_clock_alarm",
-              "last_run_failed"
+              "seal_clock_warning",
+              "seal_clock_alarm",
+              "last_run_failed",
+              "behind_rotation"
             ]
           }
         },
@@ -246,6 +259,20 @@
                   "integer",
                   "null"
                 ]
+              },
+              "seal_clock_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "the newest seal verified with all three signatures"
+              },
+              "generation": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "the key generation of the newest checkpoint"
               },
               "health": {
                 "$ref": "#/$defs/health"
@@ -560,6 +587,7 @@
             "warning",
             "stale",
             "failed",
+            "behind_rotation",
             "unverified",
             "rollback"
           ]
@@ -1990,7 +2018,8 @@
                 "not_signed_in",
                 "locked",
                 "not_configured",
-                "old_read_key"
+                "old_read_key",
+                "behind_rotation"
               ]
             },
             "message": {

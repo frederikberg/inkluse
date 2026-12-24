@@ -823,7 +823,7 @@ impl<'a> DeviceWriter<'a> {
             let sealed = seal_chunk(bs, id, h, i, n, &chunk)?;
             let sealed_hash = h2(&sealed);
             hc.update(&sealed);
-            let before = std::mem::replace(&mut previous, Some(sealed_hash));
+            let before = previous.replace(sealed_hash);
             if complete || i + 1 < start {
                 continue;
             }

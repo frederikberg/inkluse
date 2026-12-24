@@ -2640,7 +2640,7 @@ fn scenario_vectors() {
 
     // Runs every judge accepts that break the writer rule: (batches applied
     // before, as honest batches and then batches of the runs above; the run;
-    // how it ended; reason).
+    // whether a seal was due; how it ended; reason).
     let m_a1 = checkpoint_record(
         f,
         at(Kind::Mark, 1, 1),
@@ -2653,7 +2653,8 @@ fn scenario_vectors() {
     let f_a_after_mark = close_a(Kind::Seal, &m_a1);
     let m_a_final = close_a(Kind::Mark, &s_a);
     let s_b_final = close_b(Kind::Seal);
-    let runs_invalid: Vec<(usize, Vec<&Vec<u8>>, bool, RunEnd, &str)> = vec![
+    type InvalidRun<'a> = (usize, Vec<&'a Vec<u8>>, bool, RunEnd, &'static str);
+    let runs_invalid: Vec<InvalidRun> = vec![
         (
             0,
             vec![&o_a, &s_a, &e_a, &m_a_final],

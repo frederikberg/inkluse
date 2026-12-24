@@ -605,10 +605,8 @@ mod tests {
         fs::write(dir.path().join(PASSES), text).unwrap();
         let old: serde_json::Value = serde_json::from_str(text).unwrap();
         assert!(old["chats"].is_string() && old["scan_done"] == true);
-        let keys: serde_json::Value = serde_json::from_str(include_str!(
-            "../tests/fixtures/state-0.2.1/keys.json"
-        ))
-        .unwrap();
+        let keys: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/state-0.2.1/keys.json")).unwrap();
         let rk = inkluse_client::read_key::ReadKey::from_text(keys["read_key"].as_str().unwrap())
             .unwrap();
         let tables: Vec<u32> = serde_json::from_value(old["tables"].clone()).unwrap();
