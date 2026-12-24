@@ -1,6 +1,6 @@
 //! Keeping keys out of swap: `inkluse` locks its memory when the system's
 //! limit leaves room for everything a command may still allocate, and says
-//! so on standard error when a command reads a key without it.
+//! so to a person at a terminal when a command reads a key without it.
 //!
 //! Locking is best effort and never fails a command. Memory locked this way
 //! counts against the user's limit for every later allocation, and a command
@@ -8,6 +8,7 @@
 //! is taken only where the limit is unlimited or leaves [`HEADROOM`] beyond
 //! the address space the process starts with.
 
+use std::io::IsTerminal;
 use std::sync::OnceLock;
 
 use rustix::mm::{MlockAllFlags, mlockall};
@@ -62,10 +63,11 @@ fn try_lock() -> Result<(), String> {
 }
 
 /// Says once, on standard error, that keys read now can reach swap, when
-/// the memory is not locked.
+/// the memory is not locked and standard error is a terminal: a script reads
+/// a command's standard error for its one line of failure, and keeps it.
 pub fn note_if_unlocked() {
     static SAID: OnceLock<()> = OnceLock::new();
-    if let Some(why) = REFUSED.get() {
+    if let Some(why) = REFUSED.get().filter(|_| std::io::stderr().is_terminal()) {
         SAID.get_or_init(|| {
             eprintln!(
                 "inkluse: memory is not locked ({why}): a key held now can reach swap unless swap \

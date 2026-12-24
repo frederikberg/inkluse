@@ -68,8 +68,8 @@ locked*. So a computer reads exactly while its key command hands out the key, fo
 a password manager is unlocked or a secret store grants it. `inkluse` writes neither the key nor
 anything in clear of its own; what you ask it to write out (`media get`, `export`) is yours.
 It locks its memory against swap where the user's memory-lock limit (`ulimit -l`) is unlimited or
-leaves at least 4 GiB beyond the process's own size, and says on standard error, once per run,
-when a command reads a key without that lock.
+leaves at least 4 GiB beyond the process's own size, and says so once per run, on a terminal
+only, when a command reads a key without that lock.
 
 **Signing in.** `inkluse login` signs in to the vault in a browser on the same machine and keeps
 the sign-in in `state_dir`; `inkluse logout` revokes it. On a computer without a browser, forward
