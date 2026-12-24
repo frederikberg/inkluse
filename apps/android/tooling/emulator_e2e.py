@@ -494,7 +494,6 @@ def fake_part(device: Device) -> None:
     device.on_screen(
         "the first look's headline",
         "Here is what Signal's backup holds. Nothing has been uploaded yet.",
-        scroll=True,
     )
     device.shot("signal-first-look-headline")
 
