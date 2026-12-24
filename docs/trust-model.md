@@ -60,7 +60,10 @@ SHA-512 and SHA3-512 together. No public-key step protects content. Every byte o
   before sealing: Signal's PIN, profile keys and group master keys never enter the archive
   ([`spec/field-table.md`](../spec/field-table.md)).
 - No long-lived process holds a read key. `inkluse` has no unlock state of its own: it asks the
-  configured command for the key each time, and that command failing means locked.
+  configured command for the key each time, and that command failing means locked. It locks its
+  memory against swap on a best-effort basis, where the memory-lock limit (`ulimit -l`) is
+  unlimited or leaves 4 GiB beyond its own size; elsewhere a key it holds can reach swap, so use
+  encrypted swap or none.
 - The first look on a new phone uploads nothing. A wrong reading of Signal's format therefore
   cannot put wrong records into the archive.
 

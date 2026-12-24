@@ -378,6 +378,9 @@ pub fn device_retire(
             s.push_str(
                 "A new generation started: issue a new read key with `inkluse read-key --to …`.\n",
             );
+            s.push_str(
+                "The phone's sign-in is still valid at the vault: list it with `inkluse sign-ins` and end it with `inkluse sign-ins end <id>`, then end its session at your identity provider.\n",
+            );
         }
         s
     });

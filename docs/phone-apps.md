@@ -245,7 +245,15 @@ except a changed Signal recovery key:
 - *Devices*: the archive's devices. A device out of use is *Not in use any more*: it stays in the
   archive, everything it wrote stays valid, and it is no longer watched. *Lost or stolen* revokes
   it and starts a new key generation, so every computer needs the new read key afterwards. Both
-  ask before they sign.
+  ask before they sign. *Lost or stolen* does not end the phone's sign-in: end it from a computer
+  with `inkluse sign-ins end <id>`, and end the phone's session at your identity provider too. With
+  the default handle claim, ending one phone's sign-in ends all of that person's phone sign-ins.
+- After `inkluse rotate` or `inkluse device retire --lost` on a computer, the phone finds the new
+  key generation on its next run and asks for the archive key (*Another device changed the
+  archive's key*): paste it there within a day. A phone that keeps archiving under the old
+  generation was not shown the new device list by the vault; `inkluse status` then exits 12 and
+  says `ROTATION NOT SEEN`, and a read key from before the rotation keeps reading what that phone
+  writes.
 - *Another device changed the archive's key*: paste the archive key, and this phone gets the
   archive's current key.
 - *Signal's recovery key changed*.
@@ -280,7 +288,10 @@ On the phone, sign in as the same person. Inkluse finds the archive: tap *Paste 
 Install Inkluse, sign in, tap *Paste its archive key* (Android: *Paste the archive key*) and
 paste it. *This archive has 1 other device*: answer the question about the old phone, *Still in
 use*, *Not in use any more* or *Lost or stolen*; *Add this phone* waits until each device has its
-answer. Then choose the Inkluse folder in Signal again and paste Signal's recovery key.
+answer. *Lost or stolen* is refused when the server holds records of the old phone but shows no
+full signature of it: that answer would drop everything it archived. If that is meant, revoke it
+on a computer with `inkluse device retire <id> --lost --no-valid-seal`. Then choose the Inkluse
+folder in Signal again and paste Signal's recovery key.
 What the archive already holds is not uploaded again.
 
 ## Setting a phone up again

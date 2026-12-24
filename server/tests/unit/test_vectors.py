@@ -442,7 +442,7 @@ CONSUMED = {
     *JUDGES,
 }
 # Parts that need a reader's keys or concern clients only.
-NOT_FOR_THE_VAULT = {"read_key", "entries", "text_forms", "text_invalid", "runs", "judge_cases"}
+NOT_FOR_THE_VAULT = {"read_key", "entries", "text_forms", "text_invalid", "runs", "runs_seal_due", "judge_cases"}
 
 
 def test_every_scenario_part_is_judged_or_named() -> None:

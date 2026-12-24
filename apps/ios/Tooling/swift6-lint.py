@@ -102,8 +102,7 @@ def main_actor_line_numbers(lines: list[str]) -> set[int]:
     A static inside one is actor-isolated and legal. Isolation has to be attributed to the type
     rather than merely present in the file: `@MainActor` on a single method — which is how it
     usually appears in an `AppIntent` — isolates nothing about the type's statics, and treating the
-    whole file as safe there is what let an earlier version of this check miss the very error it
-    was written for.
+    whole file as safe there would miss the very error this check exists for.
 
     Scoping is by indentation rather than by brace matching, which is enough for the one question
     being asked and does not need a parser.
