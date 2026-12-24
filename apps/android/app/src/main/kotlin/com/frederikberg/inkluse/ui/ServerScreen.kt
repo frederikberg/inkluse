@@ -50,7 +50,11 @@ fun ServerScreen(
     onAbout: () -> Unit = {},
 ) {
     ScreenFrame("Inkluse", ServerTags.SCREEN) {
-        Text("Your server's address, then sign in as you always do.", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "Inkluse keeps an encrypted archive of your Signal history on a server you choose. " +
+                "Type its address and sign in.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
         if (state.ended) ErrorLine("This phone was signed out. Sign in again.")
         OutlinedTextField(
             value = state.address,

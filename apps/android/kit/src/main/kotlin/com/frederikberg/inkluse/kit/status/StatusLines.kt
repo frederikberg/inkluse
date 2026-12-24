@@ -3,6 +3,7 @@ package com.frederikberg.inkluse.kit.status
 import com.frederikberg.inkluse.kit.engine.ClockLevel
 import com.frederikberg.inkluse.kit.engine.LocalStatus
 import com.frederikberg.inkluse.kit.engine.RunOutcome
+import com.frederikberg.inkluse.kit.engine.RunReason
 import com.frederikberg.inkluse.kit.engine.RunReport
 import com.frederikberg.inkluse.kit.engine.RunResult
 import com.frederikberg.inkluse.kit.engine.SourceStale
@@ -142,7 +143,7 @@ class Words(
     companion object {
         /** "312 MB", "31.2 GB": decimal units, as phones show storage. */
         fun bytes(count: Long): String {
-            val units = listOf("bytes", "kB", "MB", "GB", "TB")
+            val units = listOf("bytes", "KB", "MB", "GB", "TB")
             var value = count.toDouble()
             var unit = 0
             while (value >= 1000 && unit < units.lastIndex) {
@@ -183,7 +184,7 @@ object StatusLines {
             status.sourceClockMs?.let { "Archived up to: ${words.at(it)} (Signal's backup)" }
                 ?: "Archived up to: nothing yet"
         val lastRun =
-            status.phoneClockMs?.let { "Last run: ${words.at(it)}, ${resultWord(status.lastResult)}" }
+            status.phoneClockMs?.let { "Last run: ${words.at(it)}, ${resultWord(status.lastResult, status.reason)}" }
                 ?: "Last run: none yet"
         val forSignal = status.waiting.forSignal
         val waiting =
@@ -254,13 +255,17 @@ object StatusLines {
 
     private fun ClockLevel?.stale() = this != null && this != ClockLevel.FRESH
 
-    private fun resultWord(result: RunResult?): String =
+    /** The words both phones use for how a run ended: stopped (by the person), not finished (out of time), failed. */
+    private fun resultWord(
+        result: RunResult?,
+        reason: RunReason?,
+    ): String =
         when (result) {
             RunResult.OK -> "ok"
             RunResult.OK_MEDIA_WAITING -> "ok, media waiting"
             RunResult.WAITING -> "waiting for Signal"
-            RunResult.UNFINISHED -> "stopped before it was done"
-            RunResult.FAILED -> "did not finish"
+            RunResult.UNFINISHED -> if (reason == RunReason.CANCELLED) "stopped" else "not finished"
+            RunResult.FAILED -> "failed"
             null -> "none"
         }
 
@@ -313,12 +318,19 @@ class Placeholders(
     private val status: LocalStatus,
     private val words: Words,
     private val facts: PhoneFacts,
+    /**
+     * Days are named by their date, not by "today" or a weekday: a notification's text is fixed when
+     * it is planned and read later, possibly days later.
+     */
+    private val dated: Boolean = false,
 ) {
+    private fun day(ms: Long) = if (dated) words.date(ms) else words.day(ms)
+
     operator fun invoke(text: String): String =
         PLACEHOLDER.replace(text) { match ->
             when (val name = match.groupValues[1]) {
-                "phone_day" -> status.phoneClockMs?.let(words::day) ?: "the first run"
-                "source_day" -> status.sourceClockMs?.let(words::day) ?: "the first run"
+                "phone_day" -> status.phoneClockMs?.let(::day) ?: "the first run"
+                "source_day" -> status.sourceClockMs?.let(::day) ?: "the first run"
                 "ends" -> facts.signInEndsAtMs?.let(words::date) ?: "soon"
                 "changed" -> Words.count(status.breaker?.changed ?: 0)
                 "known" -> Words.count(status.breaker?.known ?: 0)

@@ -41,7 +41,12 @@ sealed interface LiveLine {
                     )
                 outcome.reason == RunReason.SIGNAL_STILL_WRITING -> Waiting(STILL_WRITING)
                 outcome.result == RunResult.WAITING -> Waiting(FIRST_BACKUP)
-                else -> Failed(failure(outcome.reason), outcome.diagnostic)
+                // A recovery key that does not open the backup is the person's slip, not a fault to report.
+                else ->
+                    Failed(
+                        failure(outcome.reason),
+                        outcome.diagnostic.takeUnless { outcome.reason == RunReason.WRONG_SIGNAL_KEY },
+                    )
             }
         }
 

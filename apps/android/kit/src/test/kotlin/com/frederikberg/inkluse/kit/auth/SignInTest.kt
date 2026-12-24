@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -155,5 +156,17 @@ class SignInTest {
 
             assertEquals("access-1", restarted.tokenProvider.token(forceRefresh = false))
             assertTrue("the stored sign-in is kept", secrets.has(SecretItem.SIGN_IN))
+        }
+
+    @Test
+    fun `an address with plain http is refused for that reason, not as unreachable`() =
+        runBlocking {
+            // A client that allows TLS only refuses plain http as the platform does for a release build.
+            val tlsOnly = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.MODERN_TLS)).build()
+            val signIn = SignIn(scope, secrets, AuthConfigClient(tlsOnly, SignIn.REDIRECT_URI), OidcClient(tlsOnly))
+
+            assertEquals(null, signIn.begin("http://localhost"))
+
+            assertEquals(SignInStatus.Failed(HTTPS_ONLY), signIn.status.value)
         }
 }

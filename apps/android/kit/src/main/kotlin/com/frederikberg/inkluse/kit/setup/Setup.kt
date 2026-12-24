@@ -46,6 +46,8 @@ data class SetupView(
     val invite: String = "",
     /** The first look's switch: imports leave out disappearing messages. */
     val skipDisappearing: Boolean = false,
+    /** The server refused the invite code at enrolment: the review shows the field to correct it. */
+    val inviteRefused: Boolean = false,
 )
 
 data class Review(
@@ -157,24 +159,32 @@ class Setup(
 
     /**
      * Make a new archive: its key is created and kept as the interim item until enrolment, and so is
-     * the invite code typed for it, which a sign-in that is not the vault's operator needs.
+     * the invite code typed for it, which a sign-in that is not the vault's operator needs. A key
+     * kept from an earlier visit to the key step (the person went back) is shown again: the one
+     * already saved in the password manager stays the archive's key.
      */
     suspend fun createArchive() =
         work {
             keepInvite(emptyClears = true)
             ensureDevice()
-            val key = engine.newArchiveKey()
-            secrets.write(SecretItem.ARCHIVE_KEY_INTERIM, key.toByteArray())
+            val key =
+                interimKey() ?: engine.newArchiveKey().also {
+                    secrets.write(SecretItem.ARCHIVE_KEY_INTERIM, it.toByteArray())
+                }
             save(record.copy(step = SetupStep.NEW_ARCHIVE_KEY, anchor = engine.parseArchiveKey(key).anchor))
         }
 
     /** The person has an archive key and pastes it. */
     fun haveArchiveKey() = guarded { save(record.copy(step = SetupStep.EXISTING_ARCHIVE_KEY, anchor = null)) }
 
-    /** Back from a key step to the choice of archive; the interim key is erased. */
+    /**
+     * Back from a key step to the choice of archive. The interim key is erased, except the key of an
+     * archive that does not exist yet: the person has seen it and may have saved it, so creating the
+     * archive again shows the same one.
+     */
     suspend fun backToArchives() {
         guarded {
-            secrets.delete(SecretItem.ARCHIVE_KEY_INTERIM)
+            if (!keepsNewKey()) secrets.delete(SecretItem.ARCHIVE_KEY_INTERIM)
             secrets.delete(SecretItem.INVITE_CODE)
             save(record.copy(step = SetupStep.ARCHIVE, anchor = null, answers = emptyMap()))
         }
@@ -204,6 +214,16 @@ class Setup(
         }
         save(record.copy(step = SetupStep.REVIEW))
         review()
+    }
+
+    /** Whether the interim key is a new archive's, not yet created at the server: what Back keeps. */
+    private fun keepsNewKey(): Boolean {
+        val view = _view.value
+        return when (record.step) {
+            SetupStep.NEW_ARCHIVE_KEY -> true
+            SetupStep.REVIEW -> view.review?.archive?.exists == false
+            else -> false
+        }
     }
 
     /** The key of an existing archive: it must belong to an archive of this sign-in when it has any. */
@@ -461,6 +481,7 @@ class Setup(
                 signalInputs = signalInputs,
                 invite = view.invite,
                 skipDisappearing = record.skipDisappearing,
+                inviteRefused = view.inviteRefused && record.step == SetupStep.REVIEW,
             )
         }
     }
@@ -474,7 +495,7 @@ class Setup(
         } catch (e: CancellationException) {
             throw e
         } catch (e: EngineException) {
-            fail(EngineMessages.of(e))
+            _view.update { it.copy(error = EngineMessages.of(e), inviteRefused = EngineMessages.refusesInvite(e)) }
         } catch (e: SecretStoreException) {
             fail(STORE_FAILED)
         } catch (e: SetupRecordException) {
@@ -485,6 +506,10 @@ class Setup(
     }
 
     companion object {
+        /** Said beside the spinner while enrolment signs: the slow step of setup. */
+        const val CREATING_ARCHIVE = "Creating the archive. This takes a moment…"
+        const val ADDING_PHONE = "Adding this phone. This takes a moment…"
+
         const val OWN_COPY =
             "That is still the copy made on this screen. Save the key in your password manager, " +
                 "then copy it from there and paste it here."
@@ -510,7 +535,7 @@ object EngineMessages {
             EngineErrorKind.STORAGE ->
                 "Inkluse cannot write its files on this phone. Free some storage and try again."
             EngineErrorKind.VAULT_REFUSED ->
-                if (e.message.orEmpty().contains(INVITE_REFUSED)) {
+                if (refusesInvite(e)) {
                     INVITE
                 } else {
                     e.message
@@ -521,10 +546,14 @@ object EngineMessages {
 
     const val BUSY = "An import is running. Try again when it is done."
 
+    /** The vault refused for want of a valid invite code. */
+    fun refusesInvite(e: EngineException): Boolean =
+        e.kind == EngineErrorKind.VAULT_REFUSED && e.message.orEmpty().contains(INVITE_REFUSED)
+
     /** The vault's code for a missing or unknown invite (spec/api): a new archive needs one. */
     const val INVITE_REFUSED = "invite_invalid"
 
     const val INVITE =
         "This server creates an archive for this sign-in only with an invite code from its operator. " +
-            "Enter the code you were given."
+            "Enter the code you were given, then tap Create the archive."
 }

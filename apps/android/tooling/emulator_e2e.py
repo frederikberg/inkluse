@@ -6,7 +6,7 @@ Three parts, each from a cleared app:
 
 - The fake engine on a server that creates archives only with an invite code: setup asks for the
   notification permission at sign-in and, left after its first step, reminds of itself with a
-  notification; a wrong invite code is refused at *Add this phone* and corrected there.
+  notification; a wrong invite code is refused at *Create the archive* and corrected there.
 - The fake engine (fixture mode): the review of an archive with six other devices keeps *Add this
   phone* on screen, a wrong Signal recovery key is replaced on the Signal step, a run that leaves
   messages out says so, every state only the person can end shows its state and buttons of
@@ -441,6 +441,10 @@ def invite_part(device: Device) -> None:
     device.wait("the new archive key", 60, lambda s: s["setup"]["archiveKeyShown"])
     device.call("/action/paste-back")
     device.wait("the review of a new archive", 60, lambda s: s["setup"]["step"] == "REVIEW" and s["setup"]["review"])
+    # The code typed at the choice is not asked for again until the server refuses it.
+    device.on_screen("the review of a new archive", "Create the archive")
+    if any(text == "Invite code" for text, _, _ in device.screen_texts()):
+        raise WalkFailed("the review asks for the invite code before the server refused it")
     refused = device.call("/action/enrol")
     if refused["setup"]["step"] != "REVIEW" or "invite code" not in (refused["setup"]["error"] or ""):
         raise WalkFailed(f"a wrong invite code is not said: {refused['setup']}")
@@ -469,6 +473,7 @@ def fake_part(device: Device) -> None:
         lambda s: s["screen"] == "ARCHIVE" and len(s["setup"]["others"]) == 6,
     )
     device.on_screen("the review of six devices", "Add this phone")
+    device.on_screen("the count of other devices", "This archive has 6 other devices.")
     device.shot("review-six-devices")
     for other in review["setup"]["others"]:
         device.call("/action/answer", device=other, answer="STILL_IN_USE")
@@ -486,6 +491,12 @@ def fake_part(device: Device) -> None:
     device.wait(
         "the first look", 90, lambda s: finished("Check")(s) and (s["run"].get("report") or {}).get("kind") == "FirstLook"
     )
+    device.on_screen(
+        "the first look's headline",
+        "Here is what Signal's backup holds. Nothing has been uploaded yet.",
+        scroll=True,
+    )
+    device.shot("signal-first-look-headline")
 
     # Each state only the person can end, and the change that brings it about.
     needs_you: list[tuple[str, dict[str, object], str | None]] = [
@@ -581,6 +592,20 @@ def set_up_again(device: Device) -> None:
     before_import = device.last_end()
     device.call("/action/start-import")
     device.run_end("an import as the new device", 120, "Import", lambda s: s["run"]["result"] == "OK", before_import)
+    new_read_key_asks(device)
+
+
+def new_read_key_asks(device: Device) -> None:
+    """*New read key* asks what it means before it reads the clipboard or makes anything."""
+    device.tap("the import screen's keys", "Keys", scroll=True)
+    device.tap("the keys screen's new read key", "New read key", scroll=True)
+    device.on_screen("the question before a new read key", "Make a new read key?")
+    device.shot("keys-new-read-key-asks")
+    device.tap("the question", "Cancel")
+    time.sleep(2)
+    if any(text.startswith("A new read key was made") for text, _, _ in device.screen_texts()):
+        raise WalkFailed("a new read key was made without being confirmed")
+    device.tap("the keys screen's way back", "Back", scroll=True)
 
 
 def library_part(device: Device, fixture: Fixture, phone: Path, references: bool) -> None:
@@ -679,6 +704,7 @@ def library_part(device: Device, fixture: Fixture, phone: Path, references: bool
     )
     if held["screen"] != "IMPORT" or held["keepScreenOn"] is not True:
         raise WalkFailed(f"a running import with the screen off: {held['screen']}, {held['keepScreenOn']}")
+    device.on_screen("the import's step", "Step 3 of 3: Archiving media")
     device.shot("import-running-screen-on")
     device.shell(f"am force-stop {PACKAGE}")
     time.sleep(3)

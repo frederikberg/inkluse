@@ -32,6 +32,11 @@ class Preferences(
         get() = store.getString(ANNOUNCED_RELEASE, null)
         set(value) = store.edit { putString(ANNOUNCED_RELEASE, value) }
 
+    /** The notification permission was asked for once; the person is not asked again at every launch. */
+    var notificationsAsked: Boolean
+        get() = store.getBoolean(NOTIFICATIONS_ASKED, false)
+        set(value) = store.edit { putBoolean(NOTIFICATIONS_ASKED, value) }
+
     /** When the system last took a notification of [kind], and of which state. */
     fun given(kind: NoticeKind): Given? {
         val text = store.getString(GIVEN + kind.name, null) ?: return null
@@ -47,6 +52,7 @@ class Preferences(
 
     private companion object {
         const val MOBILE_DATA = "mobile_data"
+        const val NOTIFICATIONS_ASKED = "notifications_asked"
         const val GIVEN = "given_"
         const val ANNOUNCED_RELEASE = "announced_release"
     }

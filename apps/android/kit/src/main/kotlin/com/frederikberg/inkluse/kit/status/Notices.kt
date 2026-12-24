@@ -47,7 +47,7 @@ object Notices {
         given: (NoticeKind) -> Given? = { null },
         table: PhoneStates = PhoneStates.table,
     ): List<Notice> {
-        val fill = Placeholders(status, words, facts)
+        val fill = Placeholders(status, words, facts, dated = true)
         val repeat = status.notify.repeatEveryMs
 
         // [from] is when the state began; null when that is not known, so it stands since it was

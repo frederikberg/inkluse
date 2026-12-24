@@ -2,8 +2,10 @@ package com.frederikberg.inkluse.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -16,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -41,6 +44,8 @@ object KeysTags {
     const val CLOSE_DEVICES = "keys-close-devices"
     const val CONFIRM_REVOKE = "keys-confirm-revoke"
     const val CONFIRM_NOT_IN_USE = "keys-confirm-not-in-use"
+    const val CONFIRM_NEW_READ_KEY = "keys-confirm-new-read-key"
+    const val SLOW = "keys-slow"
     const val NEW_KEY_WAITS = "keys-new-key-waits"
     const val ABOUT = "keys-about"
 
@@ -85,6 +90,7 @@ fun KeysScreen(
     callbacks: KeysCallbacks,
 ) {
     val view = state.view
+    var confirmNewKey by rememberSaveable { mutableStateOf(false) }
     ScreenFrame("Keys", KeysTags.SCREEN) {
         Text("Read key for your computer", style = MaterialTheme.typography.titleMedium)
         val readKey = state.revealedReadKey
@@ -112,9 +118,7 @@ fun KeysScreen(
             "New read key",
             KeysTags.act(OwnerAct.NEW_READ_KEY),
             enabled = !view.busy && !state.newKeyWaits,
-        ) {
-            callbacks.onAct(OwnerAct.NEW_READ_KEY)
-        }
+        ) { confirmNewKey = true }
         if (state.newKeyWaits) {
             Text(
                 Keys.NEW_KEY_WAITS,
@@ -127,8 +131,21 @@ fun KeysScreen(
             KeysTags.act(OwnerAct.DEVICES),
             enabled = !view.busy,
         ) { callbacks.onAct(OwnerAct.DEVICES) }
-        SecondaryButton("Archive was rotated", KeysTags.act(OwnerAct.ARCHIVE_ROTATED), enabled = !view.busy) {
+        SecondaryButton(
+            "Another device changed the archive's key",
+            KeysTags.act(OwnerAct.ARCHIVE_ROTATED),
+            enabled = !view.busy,
+        ) {
             callbacks.onAct(OwnerAct.ARCHIVE_ROTATED)
+        }
+        if (confirmNewKey) {
+            NewReadKeyDialog(
+                onConfirm = {
+                    confirmNewKey = false
+                    callbacks.onAct(OwnerAct.NEW_READ_KEY)
+                },
+                onDismiss = { confirmNewKey = false },
+            )
         }
         view.devices?.let { archive ->
             for (device in archive.devices) {
@@ -159,10 +176,51 @@ fun KeysScreen(
             )
         }
         ErrorLine(view.error)
-        if (view.busy) CircularProgressIndicator()
+        if (view.busy) {
+            if (view.acting == OwnerAct.NEW_READ_KEY) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        Keys.MAKING_NEW_KEY,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag(KeysTags.SLOW),
+                    )
+                }
+            } else {
+                CircularProgressIndicator()
+            }
+        }
         TextButton(onClick = callbacks.onAbout, modifier = Modifier.testTag(KeysTags.ABOUT)) { Text(ABOUT_LABEL) }
         TextButton(onClick = callbacks.onBack, modifier = Modifier.testTag(KeysTags.BACK)) { Text("Back") }
     }
+}
+
+/** *New read key* asks first: every computer needs the new read key, and the old one reads only what came before. */
+@Composable
+private fun NewReadKeyDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Make a new read key?") },
+        text = {
+            Text(
+                "Every computer then needs the new read key before it reads anything newer. " +
+                    "The old read key reads only what was archived before. This cannot be undone. " +
+                    "It asks for the archive key: copy it in your password manager first.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag(KeysTags.CONFIRM_NEW_READ_KEY)) {
+                Text("Make a new read key")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

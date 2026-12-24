@@ -519,17 +519,72 @@ class SetupTest {
         }
 
     @Test
-    fun `back from a new archive key forgets it`() =
+    fun `back from a new archive key keeps it, and creating the archive again shows the same one`() =
         runBlocking {
             val engine = FakeEngine()
             val phone = Phone()
             val setup = open(phone, engine)
             setup.createArchive()
+            val shown = setup.view.value.newArchiveKey
 
             setup.backToArchives()
 
-            assertFalse(phone.secrets.has(SecretItem.ARCHIVE_KEY_INTERIM))
             assertEquals(SetupStep.ARCHIVE, phone.records.read()?.step)
+            assertNull("the key is not shown on the choice", setup.view.value.newArchiveKey)
+            setup.createArchive()
+            assertEquals(shown, setup.view.value.newArchiveKey)
+            assertEquals(shown, open(phone, engine).view.value.newArchiveKey)
+        }
+
+    @Test
+    fun `back from the review of a new archive keeps its key too, and an existing archive's key is forgotten`() =
+        runBlocking {
+            val engine = FakeEngine()
+            val phone = Phone()
+            val setup = open(phone, engine)
+            setup.createArchive()
+            val shown = setup.view.value.newArchiveKey!!
+            setup.pasteBack(shown, ownCopy = false)
+            assertFalse(
+                setup.view.value.review!!
+                    .archive.exists,
+            )
+
+            setup.backToArchives()
+            setup.createArchive()
+            assertEquals(shown, setup.view.value.newArchiveKey)
+
+            val existing =
+                FakeEngine(FakeScript(existingArchive = FakeScript.ExistingArchive(existingKey, 0)))
+            val other = Phone()
+            val pasting = open(other, existing)
+            pasting.pasteExisting(existingKey)
+            assertTrue(
+                pasting.view.value.review!!
+                    .archive.exists,
+            )
+            pasting.backToArchives()
+            assertFalse(other.secrets.has(SecretItem.ARCHIVE_KEY_INTERIM))
+        }
+
+    @Test
+    fun `the invite field comes back at the review only once the server refused the code`() =
+        runBlocking {
+            val engine = FakeEngine(FakeScript(inviteRequired = "invite-1"))
+            val phone = Phone()
+            val setup = open(phone, engine)
+            setup.invite("not-it")
+            setup.createArchive()
+            setup.pasteBack(setup.view.value.newArchiveKey!!, ownCopy = false)
+            assertFalse("the code typed at the choice is not asked for again", setup.view.value.inviteRefused)
+
+            setup.enrol()
+            assertTrue(setup.view.value.inviteRefused)
+
+            setup.invite("invite-1")
+            setup.enrol()
+            assertFalse(setup.view.value.inviteRefused)
+            assertEquals(SetupStep.SIGNAL, phone.records.read()?.step)
         }
 
     @Test
