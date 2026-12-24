@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use inkluse_core::text::hex_encode;
-use inkluse_fixtures::signal_folder::{BUSY_FIRST, Changes, Profile, Shape, SignalFolder};
+use inkluse_fixtures::signal_folder::{
+    BUSY_FIRST, Changes, Profile, Shape, SignalFolder, VOICE_SECONDS,
+};
 use inkluse_model::signal::chat_item;
 use serde_json::json;
 
@@ -201,6 +203,9 @@ fn seed(f: &Folder, night: u32, shape: ShapeArg, plant: Option<Plant>) -> Result
         "volatile": n.volatile,
         "late_download": n.late_download,
         "video_message": profile.video_message(),
+        "voice_message": profile.voice_message(),
+        "voice_seconds": VOICE_SECONDS,
+        "edited_message": profile.edited_message(),
         "attachments": n.attachments.iter().map(|a| json!({
             "message": a.message,
             "plaintext_hash": hex_encode(&a.plaintext_hash),

@@ -58,7 +58,10 @@ STEPS = {
         "States that need a person: a locked read key, the breaker, a rotation elsewhere, "
         "a vault serving an older device list"
     ),
-    7: "inkluse import of the same folder gives an archive with equal text and media",
+    7: (
+        "inkluse import of the same folder gives an archive with equal text, "
+        "voice note, edit and media"
+    ),
 }
 
 # Which code a failed check of each kind points at.
@@ -383,6 +386,11 @@ class Computer:
 def signal_text(i: int) -> str:
     """The text the seeder gives message `i` (tools/fixtures signal_folder::signal_text)."""
     return f"synthetic signal message {i} s{i:07}"
+
+
+def edited_text(i: int) -> str:
+    """The text of message `i` after its edit (tools/fixtures signal_folder::edited_text)."""
+    return f"{signal_text(i)} corrected"
 
 
 def tag(i: int) -> str:
@@ -717,6 +725,79 @@ def step4(p: Proof, w: World) -> None:
         r.stderr[-300:],
     )
 
+    voice_message = w.nights[1]["voice_message"]
+    voice = next(a for a in w.nights[1]["attachments"] if a["message"] == voice_message)
+    notes = agent.sql(
+        "SELECT a.message AS message, a.idx AS idx, a.content_type AS content_type, "
+        "a.duration_s AS duration_s, a.size AS size, a.in_archive AS in_archive "
+        "FROM attachments a WHERE a.role = 'voice_message'"
+    )
+    p.check(
+        4,
+        "the voice note is found as a voice note: one audio file, its length, held in the archive",
+        len(notes) == 1
+        and notes[0]["content_type"] == "audio/aac"
+        and notes[0]["duration_s"] == w.nights[1]["voice_seconds"]
+        and notes[0]["size"] == voice["size"]
+        and notes[0]["in_archive"],
+        CLI,
+        notes,
+    )
+    planted_voice = p.out / "planted-voice"
+    w.seed_file(voice_message, planted_voice)
+    got = p.out / "media-get-voice"
+    r = agent.run(
+        "media", "get", str(notes[0]["message"]) if notes else "0",
+        "--index", str(notes[0]["idx"]) if notes else "0", "--out", str(got),
+    )  # fmt: skip
+    p.check(
+        4,
+        "media get writes the voice note byte for byte as Signal received it",
+        r.code == 0 and got.exists() and filecmp.cmp(planted_voice, got, shallow=False),
+        CLI,
+        r.stderr[-300:],
+    )
+
+    edited_message = w.nights[1]["edited_message"]
+    rows = agent.sql(
+        "SELECT id, sent_ms, edited_ms, body FROM messages "
+        f"WHERE body IN ('{signal_text(edited_message)}', '{edited_text(edited_message)}')"
+    )
+    p.check(
+        4,
+        "the edited message reads with its latest text, once, and says when it was edited",
+        len(rows) == 1
+        and rows[0]["body"] == edited_text(edited_message)
+        and (rows[0]["edited_ms"] or 0) > rows[0]["sent_ms"],
+        CLI,
+        rows,
+    )
+    versions = (
+        agent.sql(
+            f"SELECT idx, sent_ms, body FROM revisions WHERE message = {rows[0]['id']} ORDER BY idx"
+        )
+        if len(rows) == 1
+        else []
+    )
+    p.check(
+        4,
+        "and its earlier revision, the original text at the original's sent time",
+        len(rows) == 1
+        and versions
+        == [{"idx": 0, "sent_ms": rows[0]["sent_ms"], "body": signal_text(edited_message)}],
+        CLI,
+        versions,
+    )
+    found = agent.search(tag(edited_message))
+    p.check(
+        4,
+        "a search finds the edited message by its latest text",
+        [f.get("body") or f.get("message", {}).get("body") for f in found]
+        == [edited_text(edited_message)],
+        CLI,
+        found[:2],
+    )
+
     r = agent.run("verify", "--chains")
     p.check(
         4,
@@ -759,6 +840,14 @@ def step4(p: Proof, w: World) -> None:
         and not ref["unreadable"],
         REFREAD,
         {k: v for k, v in ref.items() if k not in ("identities", "media")},
+    )
+    p.check(
+        4,
+        "the reference reader reads the same voice note and the same edit out of the observations",
+        ref.get("voice_notes") == [voice["plaintext_hash"]]
+        and ref.get("edits") == [[edited_text(edited_message), [signal_text(edited_message)]]],
+        REFREAD,
+        {k: ref.get(k) for k in ("voice_notes", "edits")},
     )
 
 
@@ -829,6 +918,41 @@ def step7(p: Proof, w: World) -> None:
             "importer": len(b),
             "first_difference": next((x for x in zip(a, b, strict=False) if x[0] != x[1]), None),
         },
+    )
+    # Attachments and revisions by their message's identity, not by either archive's own ids.
+    by_message = (
+        "JOIN messages m ON m.id = {t}.message ORDER BY m.chat, m.author, m.sent_ms, {t}.idx"
+    )
+    kinds: dict[str, dict[str, list[Any]]] = {}
+    for name, dest in exports.items():
+        with sqlite3.connect(dest / "archive.sqlite") as db:
+            kinds[name] = {
+                "attachments": db.execute(
+                    "SELECT m.chat, m.author, m.sent_ms, a.idx, a.role, a.content_type, "
+                    "a.file_name, a.size, a.width, a.height, a.duration_s, a.in_archive "
+                    "FROM attachments a " + by_message.format(t="a")
+                ).fetchall(),
+                "revisions": db.execute(
+                    "SELECT m.chat, m.author, m.sent_ms, r.idx, r.sent_ms, r.body FROM revisions r "
+                    + by_message.format(t="r")
+                ).fetchall(),
+            }
+    ours, theirs = kinds["phones"], kinds["importer"]
+    p.check(
+        7,
+        f"the attachments are equal, the voice note among them: {len(ours['attachments'])} rows",
+        ours["attachments"] == theirs["attachments"]
+        and sum(1 for row in ours["attachments"] if row[4] == "voice_message") == 1,
+        CLI,
+        {k: len(v) for k, v in kinds.items()},
+    )
+    p.check(
+        7,
+        "the revisions are equal: the one edit's original",
+        ours["revisions"] == theirs["revisions"]
+        and [row[5] for row in ours["revisions"]] == [signal_text(w.nights[1]["edited_message"])],
+        CLI,
+        {k: v["revisions"] for k, v in kinds.items()},
     )
     files = {
         name: Counter(

@@ -79,6 +79,39 @@ def named_by(
     return lambda pos, body_hash: redacted.get((device, pos)) == body_hash
 
 
+def body_of(item: Message) -> str | None:
+    """The text of a ChatItem's standard message, by the field numbers of Signal's backup.proto."""
+    standard = item.message(11)
+    text = standard.message(2) if standard else None
+    return text.text(1) if text else None
+
+
+Edit = tuple[str | None, tuple[str | None, ...]]
+
+
+def signal_kinds(observation: Message) -> tuple[list[str], Edit | None]:
+    """What a chat item observation carries that no other kind of check sees.
+
+    Returns the plaintext hashes of its voice-message attachments (a MessageAttachment with
+    flag 1) and, when it was edited, its newest text with the texts of its revisions.
+    """
+    if observation.uint(2) != 2:  # not a backup frame
+        return [], None
+    item = Message(observation.bytes_(4)).message(4)  # Frame.chatItem
+    if item is None:
+        return [], None
+    standard = item.message(11)  # ChatItem.standardMessage
+    voices = []
+    for raw in standard.repeated(3) if standard else []:  # StandardMessage.attachments
+        attachment = Message(raw)
+        pointer = attachment.message(1)
+        locator = pointer.message(13) if pointer else None  # FilePointer.locatorInfo
+        if attachment.uint(2) == 1 and locator:  # Flag.VOICE_MESSAGE
+            voices.append(locator.bytes_(10).hex())  # LocatorInfo.plaintextHash
+    revisions = tuple(body_of(Message(r)) for r in item.repeated(6))  # ChatItem.revisions
+    return voices, (body_of(item), revisions) if revisions else None
+
+
 def main(vault: Path, read_key_file: Path) -> dict[str, object]:
     """Reads the folder vault `vault` with the read key in `read_key_file`."""
     store = json.loads((vault / "inkluse-store.json").read_text())
@@ -113,6 +146,8 @@ def main(vault: Path, read_key_file: Path) -> dict[str, object]:
             redacted[(m.bytes_(1), (m.uint(2), m.uint(3), m.uint(4)))] = m.bytes_(5)
 
     identities: set[str] = set()
+    voice_notes: set[str] = set()
+    edits: set[Edit] = set()
     # Signal's plaintext hash of each file → the BlobRef naming its blob.
     media: dict[str, Message] = {}
     devices: dict[str, dict[str, object]] = {}
@@ -172,6 +207,10 @@ def main(vault: Path, read_key_file: Path) -> dict[str, object]:
                         o = plain.message(1)
                         assert o is not None
                         identities.add(o.bytes_(6).hex())
+                        voices, edit = signal_kinds(o)
+                        voice_notes.update(voices)
+                        if edit:
+                            edits.add(edit)
                     elif plain.has(2):
                         file = plain.message(2)
                         blob_ref = file.message(1) if file else None
@@ -199,6 +238,8 @@ def main(vault: Path, read_key_file: Path) -> dict[str, object]:
         "identities": sorted(identities),
         "media": sorted(media),
         "media_bytes": blob_bytes,
+        "voice_notes": sorted(voice_notes),
+        "edits": [[latest, list(revisions)] for latest, revisions in sorted(edits, key=str)],
         "devices": devices,
         "directory_version": newest.pin.version,
         "generations": sorted(newest.generations),
