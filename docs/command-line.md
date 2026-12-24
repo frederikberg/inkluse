@@ -67,6 +67,9 @@ the `read_key_from` command; when that command fails, `inkluse` exits 9 with *Th
 locked*. So a computer reads exactly while its key command hands out the key, for example while
 a password manager is unlocked or a secret store grants it. `inkluse` writes neither the key nor
 anything in clear of its own; what you ask it to write out (`media get`, `export`) is yours.
+It locks its memory against swap where the user's memory-lock limit (`ulimit -l`) is unlimited or
+leaves at least 4 GiB beyond the process's own size, and says on standard error, once per run,
+when a command reads a key without that lock.
 
 **Signing in.** `inkluse login` signs in to the vault in a browser on the same machine and keeps
 the sign-in in `state_dir`; `inkluse logout` revokes it. On a computer without a browser, forward
@@ -78,15 +81,27 @@ not a member of the archive can be let in as a reader with `inkluse members add 
 `auth.operator_reader_subjects` does that for every archive you administer
 ([self-hosting.md](self-hosting.md)).
 
+**Ending a sign-in.** `inkluse sign-ins` lists every sign-in of your account at the vault, each
+phone and computer, with the name the app gave it and when it last used the vault. `inkluse
+sign-ins end <id>` ends one, named by the first characters of the id the table shows; the vault
+refuses it from then on, within the seconds it caches sign-ins (`auth.sign_in_cache_seconds`).
+A lost phone's sign-in is the one to end, because the phone stays signed in as you for as long as
+the identity provider's refresh token lives. Ending it does not end the phone's session at the
+identity provider: that session and its refresh token stay valid there, and so for everything else
+that provider signs in, until you end the session there too. Where the vault cannot tell one
+phone's sign-in from another's (`auth.native_handle_claim`, [self-hosting.md](self-hosting.md)),
+ending one ends every phone sign-in of yours; the computer's own sign-in and a `token_from` one are
+not ended this way.
+
 ## Commands
 
 | Needs | Commands |
 |---|---|
-| no key | `login`, `logout`, `status`, `mirror`, `verify --chains`, `members add` |
+| no key | `login`, `logout`, `status`, `mirror`, `verify --chains`, `members add`, `sign-ins` |
 | the read key | `sync`, `search`, `read`, `chats`, `people`, `stats`, `sql`, `schema`, `media get`, `verify --blobs`, `export`, `debug changed` |
 | the archive key | `init`, `read-key`, `rotate`, `device list`, `device retire`, `redact`, `purge` |
 | an importer computer | `import`, `signal-key derive` |
-| a sign-in the vault lists as an operator | `operator invite`, `operator archives`, `operator quota` ([below](#running-a-vault)) |
+| a sign-in the vault lists as an operator | `operator invite`, `operator invites`, `operator archives`, `operator quota` ([below](#running-a-vault)) |
 
 `inkluse --help` and `inkluse <command> --help` describe every option. The local copy holds the
 text of the archive: `search`, `read`, `chats`, `people`, `stats`, `sql` and `schema` read only
@@ -177,12 +192,15 @@ Whoever runs a vault lists their own sign-in in its `auth.operator_subjects`
 `inkluse` makes invite codes and looks after how much room each archive has; none of it reads an
 archive. Set `vault` to the vault's address (or pass `--vault`) and sign in with `inkluse login`.
 
-- `inkluse operator invite` makes a code that lets one other person create one archive, and prints
-  it alone on standard output, ready to paste into a message or pipe on (`--to <sink>` sends it
-  elsewhere instead). The vault shows a code only once; it creates one archive and expires after
+- `inkluse operator invite` makes a code that lets one other person create one archive, and writes
+  it alone on standard output to pipe on (`--to <sink>` sends it elsewhere instead); like a key, it
+  is not printed on a terminal, and the command refuses before it makes the code. The vault shows a code only once; it creates one archive and expires after
   `--days`. The archive gets `--quota`, given in bytes or as a size such as `500 MB` or `50 GiB`.
   Both defaults are `[operator]` in [`config/cli.toml`](../config/cli.toml). `--note` keeps a note
   with the invite at the vault, such as whom it is for.
+- `inkluse operator invites` lists the codes that can still be used, never a code itself (the
+  vault keeps only its hash): when each was made and expires, its quota and note, and an id.
+  `inkluse operator invites cancel <id>` makes one unusable; the id is its first characters.
 - `inkluse operator archives` lists every archive of the vault: when it was created, how much it
   holds, its quota, and its id.
 - `inkluse operator quota <archive> <size>` sets one archive's quota, the archive named by its id

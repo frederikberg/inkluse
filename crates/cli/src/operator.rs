@@ -1,15 +1,15 @@
-//! The commands of whoever runs a vault: invite codes, and every archive's
-//! usage and quota. They need a sign-in the vault lists as one of its
+//! The commands of whoever runs a vault: invite codes (made, listed,
+//! cancelled), and every archive's usage and quota. They need a sign-in the vault lists as one of its
 //! operators (`auth.operator_subjects`), and no key; they read nothing of any
 //! archive's content.
 
-use inkluse_client::store::http::{self, AdminTenant, TokenProvider};
+use inkluse_client::store::http::{self, AdminTenant, PendingInvite, TokenProvider};
 use inkluse_core::text::{TextKind, encode, hex_encode};
 use serde_json::{Value, json};
 
 use crate::config::Config;
 use crate::fail::{Code, Fail, Result};
-use crate::output::{emit, emit_beside, pairs, table};
+use crate::output::{by_handle, emit, emit_beside, handle, pairs, table};
 use crate::read::iso;
 use crate::secret::Place;
 use crate::vault::{Location, Tokens};
@@ -131,17 +131,15 @@ pub fn invite(
             "--note takes at most {NOTE_MAX} characters"
         )));
     }
-    let sink = to.map(|t| Place::parse(t, "--to")).transpose()?;
+    let sink = Place::parse(to.unwrap_or("-"), "--to")?;
+    sink.check_writable("the invite code")?;
     let (url, tokens) = vault(cfg)?;
     let expires = inkluse_client::now_ms() + i64::from(days) * 86_400_000;
     let made = http::create_invite(&url, &tokens, cfg.timeout, quota_bytes, expires, note)
         .map_err(|e| refused(&tokens, e))?;
-    match &sink {
-        Some(s) => s.write("the invite code", &made.code).map_err(|f| {
-            f.with_prefix("the invite code was made but not written; it goes unused, make another")
-        })?,
-        None => println!("{}", made.code),
-    }
+    sink.write("the invite code", &made.code).map_err(|f| {
+        f.with_prefix("the invite code was made but not written; it goes unused, make another")
+    })?;
     let doc = json!({
         "vault": url,
         "quota_bytes": quota_bytes,
@@ -149,8 +147,7 @@ pub fn invite(
         "expires_at": iso(made.expires_at_ms),
         "note": note,
     });
-    let code_on_stdout = matches!(sink, None | Some(Place::Std));
-    emit_beside(j, "operator-invite", doc, code_on_stdout, |d| {
+    emit_beside(j, "operator-invite", doc, sink == Place::Std, |d| {
         let mut s = pairs(d, &["vault", "expires_at"]);
         if d["note"].is_string() {
             s.push_str(&pairs(d, &["note"]));
@@ -161,6 +158,69 @@ pub fn invite(
         ));
         s + "The code creates one archive, once, before it expires; the person enters it where \
              the phone app creates the archive, or with `inkluse init --invite-from`.\n"
+    });
+    Ok(Code::Ok)
+}
+
+fn invite_row(i: &PendingInvite) -> Value {
+    json!({
+        "id": i.id,
+        "quota_bytes": i.quota_bytes,
+        "created_ms": i.created_at_ms,
+        "created_at": iso(i.created_at_ms),
+        "expires_ms": i.expires_at_ms,
+        "expires_at": iso(i.expires_at_ms),
+        "note": i.note,
+    })
+}
+
+/// Every invite that can still be used: when made and when it expires, its
+/// quota and note. The code is not among it: the vault keeps only its hash.
+pub fn invites(cfg: &Config, j: bool) -> Result<Code> {
+    let (url, tokens) = vault(cfg)?;
+    let list = http::list_invites(&url, &tokens, cfg.timeout).map_err(|e| refused(&tokens, e))?;
+    let doc = json!({"vault": url, "invites": list.iter().map(invite_row).collect::<Vec<_>>()});
+    emit(j, "operator-invites", doc, |d| {
+        let rows: Vec<Value> = d["invites"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let mut r = r.clone();
+                r["handle"] = handle(r["id"].as_str().unwrap_or("")).into();
+                r["quota"] = show_size(r["quota_bytes"].as_u64().unwrap_or(0)).into();
+                r
+            })
+            .collect();
+        table(
+            &rows,
+            &["handle", "created_at", "expires_at", "quota", "note"],
+        )
+    });
+    Ok(Code::Ok)
+}
+
+/// Cancels the invite whose id starts with `id`; its code is refused from
+/// then on.
+pub fn cancel(cfg: &Config, j: bool, id: &str) -> Result<Code> {
+    let (url, tokens) = vault(cfg)?;
+    let list = http::list_invites(&url, &tokens, cfg.timeout).map_err(|e| refused(&tokens, e))?;
+    let found = by_handle(
+        &list,
+        |i| i.id.as_str(),
+        id,
+        "invite",
+        "inkluse operator invites",
+    )?;
+    http::cancel_invite(&url, &tokens, cfg.timeout, &found.id).map_err(|e| refused(&tokens, e))?;
+    let doc = json!({"vault": url, "invite": invite_row(found)});
+    emit(j, "operator-invite-cancel", doc, |d| {
+        format!(
+            "cancelled: {} ({}, expires {})\n",
+            handle(d["invite"]["id"].as_str().unwrap_or("")),
+            d["invite"]["note"].as_str().unwrap_or("no note"),
+            d["invite"]["expires_at"].as_str().unwrap_or(""),
+        )
     });
     Ok(Code::Ok)
 }

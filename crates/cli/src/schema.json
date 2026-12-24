@@ -23,6 +23,12 @@
       "$ref": "#/$defs/members"
     },
     {
+      "$ref": "#/$defs/sign-ins"
+    },
+    {
+      "$ref": "#/$defs/sign-in-end"
+    },
+    {
       "$ref": "#/$defs/sync"
     },
     {
@@ -84,6 +90,12 @@
     },
     {
       "$ref": "#/$defs/operator-invite"
+    },
+    {
+      "$ref": "#/$defs/operator-invites"
+    },
+    {
+      "$ref": "#/$defs/operator-invite-cancel"
     },
     {
       "$ref": "#/$defs/operator-archives"
@@ -1997,6 +2009,206 @@
         "error",
         "inkluse",
         "notice"
+      ],
+      "additionalProperties": false
+    },
+    "sign_in_row": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "the sign-in's id; a command takes its first characters"
+        },
+        "kind": {
+          "enum": [
+            "native",
+            "browser",
+            "machine"
+          ]
+        },
+        "device_name": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/untrusted"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_ms": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "last_seen_ms": {
+          "type": "integer"
+        },
+        "last_seen_at": {
+          "type": "string"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "current": {
+          "type": "boolean",
+          "description": "the sign-in this command ran with"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "created_at",
+        "created_ms",
+        "current",
+        "device_name",
+        "id",
+        "kind",
+        "last_seen_at",
+        "last_seen_ms",
+        "revoked"
+      ]
+    },
+    "sign-ins": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "sign-ins/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "sign_ins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sign_in_row"
+          }
+        }
+      },
+      "required": [
+        "inkluse",
+        "notice",
+        "sign_ins",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "sign-in-end": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "sign-in-end/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "sign_in": {
+          "$ref": "#/$defs/sign_in_row"
+        }
+      },
+      "required": [
+        "inkluse",
+        "notice",
+        "sign_in",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "operator_invite_row": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "the invite's id; a command takes its first characters. Never the code."
+        },
+        "quota_bytes": {
+          "type": "integer"
+        },
+        "created_ms": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "expires_ms": {
+          "type": "integer"
+        },
+        "expires_at": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the operator's own note"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "created_at",
+        "created_ms",
+        "expires_at",
+        "expires_ms",
+        "id",
+        "note",
+        "quota_bytes"
+      ]
+    },
+    "operator-invites": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "operator-invites/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operator_invite_row"
+          }
+        }
+      },
+      "required": [
+        "inkluse",
+        "invites",
+        "notice",
+        "vault"
+      ],
+      "additionalProperties": false
+    },
+    "operator-invite-cancel": {
+      "type": "object",
+      "properties": {
+        "inkluse": {
+          "const": "operator-invite-cancel/1"
+        },
+        "notice": {
+          "$ref": "#/$defs/notice"
+        },
+        "vault": {
+          "type": "string"
+        },
+        "invite": {
+          "$ref": "#/$defs/operator_invite_row"
+        }
+      },
+      "required": [
+        "inkluse",
+        "invite",
+        "notice",
+        "vault"
       ],
       "additionalProperties": false
     }

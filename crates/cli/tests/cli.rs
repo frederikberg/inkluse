@@ -1280,3 +1280,182 @@ fn an_operator_invites_sees_every_archive_and_sets_a_quota_and_nobody_else_does(
     let folder = Env::new(&format!("vault = {}\n", q(&base.path().join("folder"))));
     assert_eq!(folder.run(&["operator", "archives"]).0, 2);
 }
+
+#[test]
+fn an_operator_lists_the_invites_that_can_still_be_used_and_cancels_one() {
+    let base = tempfile::tempdir().unwrap();
+    let token = token_for("https://issuer.example", "operator-subject");
+    let mock =
+        MockVault::start_unclaimed(&base.path().join("vault"), &token, Gate::Unauthorized).unwrap();
+    mock.make_operator("operator-subject");
+    let tokens = base.path().join("token");
+    std::fs::write(&tokens, &token).unwrap();
+    let operator = Env::new(&format!(
+        "vault = \"{}\"\ntoken_from = \"file:{}\"\n",
+        mock.url(),
+        tokens.display()
+    ));
+
+    let (code, none) = operator.json(&["operator", "invites"]);
+    assert_eq!((code, &none["invites"]), (0, &json!([])), "{none}");
+
+    for note in ["for Anna", "for Ben"] {
+        assert_eq!(operator.run(&["operator", "invite", "--note", note]).0, 0);
+    }
+    let minted = mock.invites();
+    let (code, listed) = operator.json(&["operator", "invites"]);
+    assert_eq!(code, 0, "{listed}");
+    let rows = listed["invites"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["id"], json!(minted[0].id));
+    assert_eq!(rows[0]["note"], json!("for Anna"));
+    assert_eq!(rows[0]["quota_bytes"], json!(50_u64 << 30));
+    assert_eq!(rows[0]["expires_ms"], json!(minted[0].expires_at_ms));
+    assert!(
+        !listed.to_string().contains(&minted[0].code),
+        "a code is shown once, at its making"
+    );
+    let (_, table, _) = operator.run(&["operator", "invites"]);
+    assert!(
+        table.contains(&minted[0].id[..8]) && table.contains("for Ben"),
+        "{table}"
+    );
+    assert!(!table.contains(&minted[0].code), "{table}");
+
+    // A handle too short, or one no invite has, is a usage error and cancels nothing.
+    for bad in ["", &minted[0].id[..3], "ffffffff"] {
+        let (code, _, err) = operator.run(&["operator", "invites", "cancel", bad]);
+        assert_eq!(code, 2, "{bad:?}: {err}");
+    }
+    assert!(mock.invites().iter().all(|i| !i.cancelled));
+
+    // The cancelled one is gone from the list and its code makes no archive.
+    let handle = &minted[0].id[..8];
+    let (code, done) = operator.json(&["operator", "invites", "cancel", handle]);
+    assert_eq!(code, 0, "{done}");
+    assert_eq!(done["invite"]["id"], json!(minted[0].id));
+    let (_, left) = operator.json(&["operator", "invites"]);
+    assert_eq!(left["invites"].as_array().unwrap().len(), 1, "{left}");
+    assert_eq!(left["invites"][0]["note"], json!("for Ben"));
+    let sent = operator.path("invite");
+    std::fs::write(&sent, &minted[0].code).unwrap();
+    // From now on the mock takes only a code an operator made, and this one was cancelled.
+    mock.require_invite("not-a-code-of-anyone");
+    let owner = Env::new(&format!(
+        "vault = \"{}\"\ntoken_from = \"file:{}\"\n",
+        mock.url(),
+        tokens.display()
+    ));
+    let key = owner.path("archive-key");
+    let (code, refused) = owner.json(&[
+        "init",
+        "--archive-key-to",
+        &format!("file:{}", key.display()),
+        "--invite-from",
+        &format!("file:{}", sent.display()),
+    ]);
+    assert_ne!(code, 0, "{refused}");
+    assert!(!mock.exists());
+}
+
+#[test]
+fn sign_ins_are_listed_and_ended_by_a_handle_a_person_can_type() {
+    let base = tempfile::tempdir().unwrap();
+    let token = token_for("https://issuer.example", "owner-subject");
+    let mock =
+        MockVault::start_unclaimed(&base.path().join("vault"), &token, Gate::Unauthorized).unwrap();
+    let tokens = base.path().join("token");
+    std::fs::write(&tokens, &token).unwrap();
+    let env = Env::new(&format!(
+        "vault = \"{}\"\ntoken_from = \"file:{}\"\n",
+        mock.url(),
+        tokens.display()
+    ));
+    let seen = inkluse_client::now_ms() - 3_600_000;
+    mock.add_sign_in(
+        "5e1f0a11-0000-4000-8000-000000000001",
+        "native",
+        Some("Pixel\u{1b}[2J of mine"),
+        seen,
+    );
+    mock.add_sign_in("5e1f0a11-0000-4000-8000-000000000002", "native", None, seen);
+    mock.add_sign_in(
+        "9c2d7b40-0000-4000-8000-000000000003",
+        "native",
+        Some("iPad"),
+        seen,
+    );
+
+    let (code, listed) = env.json(&["sign-ins"]);
+    assert_eq!(code, 0, "{listed}");
+    let rows = listed["sign_ins"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0]["current"], json!(true));
+    assert_eq!(
+        rows[1]["device_name"]["untrusted"],
+        json!("Pixel\u{1b}[2J of mine")
+    );
+    assert_eq!(rows[2]["device_name"], json!(null));
+    let (code, table, _) = env.run(&["sign-ins"]);
+    assert_eq!(code, 0);
+    assert!(
+        table.contains("this one") && table.contains("iPad"),
+        "{table}"
+    );
+    assert!(
+        table.contains("9c2d7b40") && !table.contains('\u{1b}'),
+        "{table}"
+    );
+
+    // The current sign-in, too little of an id, two sign-ins that share it, and none: refused.
+    for (bad, why) in [
+        ("00000000", "this command runs with"),
+        ("9c2", "at least four"),
+        ("5e1f", "more than one"),
+        ("dead", "lists them"),
+    ] {
+        let (code, _, err) = env.run(&["sign-ins", "end", bad]);
+        assert_eq!(code, 2, "{bad}: {err}");
+        assert!(err.contains(why), "{bad}: {err}");
+    }
+    assert!(mock.sign_ins().iter().all(|s| !s.revoked));
+
+    let (code, ended) = env.json(&["sign-ins", "end", "9C2D"]);
+    assert_eq!(code, 0, "{ended}");
+    assert_eq!(ended["sign_in"]["revoked"], json!(true));
+    assert_eq!(ended["sign_in"]["device_name"]["untrusted"], json!("iPad"));
+    let after = mock.sign_ins();
+    assert_eq!(
+        after
+            .iter()
+            .filter(|s| s.revoked)
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["9c2d7b40-0000-4000-8000-000000000003"]
+    );
+    let (_, out, err) = env.run(&["sign-ins", "end", "5e1f0a11-0000-4000-8000-000000000002"]);
+    assert!(
+        out.contains("identity provider") && err.is_empty(),
+        "{out}{err}"
+    );
+    let (_, table, _) = env.run(&["sign-ins"]);
+    assert_eq!(table.matches("ended").count(), 2, "{table}");
+
+    // A folder vault has none.
+    let folder = Env::new(&format!("vault = {}\n", q(&base.path().join("folder"))));
+    assert_eq!(folder.run(&["sign-ins"]).0, 2);
+}
+
+#[test]
+fn plain_http_to_a_host_written_with_a_user_part_is_refused() {
+    let env = Env::new("");
+    for vault in [
+        "http://localhost:80@evil.example/",
+        "http://127.0.0.1:80@evil.example",
+        "http://evil.example",
+    ] {
+        let (code, _, err) = env.run(&["--vault", vault, "sign-ins"]);
+        assert_eq!(code, 2, "{vault}: {err}");
+        assert!(err.contains("plain http"), "{vault}: {err}");
+    }
+}

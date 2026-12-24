@@ -10,7 +10,9 @@
 //! token that is a JWT names the caller's subject; any other accepted token is
 //! the subject `mock-subject`. A subject made an operator with
 //! [`MockVault::make_operator`] reaches the operator routes: its invite codes
-//! are taken by `createTenant` and give the tenant their quota.
+//! are taken by `createTenant` and give the tenant their quota, and it
+//! lists and cancels them. The caller's sign-ins are listed and revoked at
+//! `/api/v1/me/sign-ins`; [`MockVault::add_sign_in`] adds another one.
 
 use std::collections::BTreeSet;
 use std::io::{Read, Seek, SeekFrom};
@@ -80,12 +82,31 @@ const DEFAULT_QUOTA: u64 = 53_687_091_200;
 /// An invite code an operator created at the mock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MockInvite {
+    pub id: String,
     pub code: String,
     pub quota_bytes: u64,
     pub expires_at_ms: i64,
     pub note: Option<String>,
+    pub created_at_ms: i64,
     pub used: bool,
+    pub cancelled: bool,
 }
+
+/// A sign-in of the caller at the mock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockSignIn {
+    pub id: String,
+    pub kind: String,
+    pub device_name: Option<String>,
+    pub created_at_ms: i64,
+    pub last_seen_at_ms: i64,
+    pub revoked: bool,
+    /// The one the mock's own token belongs to.
+    pub current: bool,
+}
+
+/// The id of the sign-in the mock's token belongs to.
+pub const CURRENT_SIGN_IN: &str = "00000000-0000-4000-8000-000000000001";
 
 /// The longest a stalled request is held.
 const STALL: Duration = Duration::from_secs(60);
@@ -120,6 +141,8 @@ struct Shared {
     operators: Mutex<BTreeSet<String>>,
     /// Every invite code an operator created, in order.
     invites: Mutex<Vec<MockInvite>>,
+    /// The caller's sign-ins, the mock's own first.
+    sign_ins: Mutex<Vec<MockSignIn>>,
     /// The tenant's quota in bytes.
     quota: Mutex<u64>,
     /// The stored purge/main, which a folder vault does not take.
@@ -209,6 +232,15 @@ impl MockVault {
             device_names: Mutex::new(BTreeSet::new()),
             operators: Mutex::new(BTreeSet::new()),
             invites: Mutex::new(Vec::new()),
+            sign_ins: Mutex::new(vec![MockSignIn {
+                id: CURRENT_SIGN_IN.into(),
+                kind: "machine".into(),
+                device_name: None,
+                created_at_ms: crate::now_ms(),
+                last_seen_at_ms: crate::now_ms(),
+                revoked: false,
+                current: true,
+            }]),
             quota: Mutex::new(DEFAULT_QUOTA),
             purge_statement: Mutex::new(None),
             purge_nonces: Mutex::new(BTreeSet::new()),
@@ -303,6 +335,28 @@ impl MockVault {
     /// Every invite code an operator created, in order.
     pub fn invites(&self) -> Vec<MockInvite> {
         self.shared.invites.lock().expect("not poisoned").clone()
+    }
+
+    /// Another sign-in of the caller, as a phone's would be; `id` is a UUID.
+    pub fn add_sign_in(&self, id: &str, kind: &str, device_name: Option<&str>, seen_at_ms: i64) {
+        self.shared
+            .sign_ins
+            .lock()
+            .expect("not poisoned")
+            .push(MockSignIn {
+                id: id.into(),
+                kind: kind.into(),
+                device_name: device_name.map(str::to_string),
+                created_at_ms: seen_at_ms - 86_400_000,
+                last_seen_at_ms: seen_at_ms,
+                revoked: false,
+                current: false,
+            });
+    }
+
+    /// The caller's sign-ins, the mock's own first.
+    pub fn sign_ins(&self) -> Vec<MockSignIn> {
+        self.shared.sign_ins.lock().expect("not poisoned").clone()
     }
 
     /// The tenant's quota in bytes.
@@ -494,6 +548,11 @@ fn handle(sh: &Shared, mut req: tiny_http::Request) {
     let path = url.split('?').next().unwrap_or("").to_string();
     if path == "/api/v1/tenants" {
         let resp = tenants(sh, &method, &subject, &body).unwrap_or_else(from_error);
+        let _ = req.respond(resp);
+        return;
+    }
+    if let Some(rest) = path.strip_prefix("/api/v1/me/sign-ins") {
+        let resp = sign_ins(sh, &method, rest);
         let _ = req.respond(resp);
         return;
     }
@@ -947,7 +1006,10 @@ fn tenants(sh: &Shared, method: &Method, subject: &str, body: &[u8]) -> crate::R
                 let invites = sh.invites.lock().expect("not poisoned");
                 presented.and_then(|code| {
                     invites.iter().position(|i| {
-                        i.code == code && !i.used && i.expires_at_ms > crate::now_ms()
+                        i.code == code
+                            && !i.used
+                            && !i.cancelled
+                            && i.expires_at_ms > crate::now_ms()
                     })
                 })
             };
@@ -1012,8 +1074,46 @@ fn tenants(sh: &Shared, method: &Method, subject: &str, body: &[u8]) -> crate::R
     })
 }
 
-/// The operator routes: `createInvite`, `adminListTenants` and
-/// `adminUpdateTenant`, for a subject made an operator only.
+/// `listSignIns` and `revokeSignIn`; `rest` is what follows `/api/v1/me/sign-ins`.
+fn sign_ins(sh: &Shared, method: &Method, rest: &str) -> Resp {
+    let mut all = sh.sign_ins.lock().expect("not poisoned");
+    let parts: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
+    match (method, parts.as_slice()) {
+        (Method::Get, [""]) => {
+            let listed: Vec<serde_json::Value> = all
+                .iter()
+                .map(|s| {
+                    let mut row = serde_json::json!({
+                        "id": s.id, "kind": s.kind, "created_at": s.created_at_ms,
+                        "last_seen_at": s.last_seen_at_ms, "revoked": s.revoked,
+                        "current": s.current,
+                    });
+                    if let Some(n) = &s.device_name {
+                        row["device_name"] = n.as_str().into();
+                    }
+                    row
+                })
+                .collect();
+            json(200, serde_json::json!({ "sign_ins": listed }))
+        }
+        (Method::Post, [id, "revoke"]) => {
+            match all
+                .iter_mut()
+                .find(|s| s.id == *id || (*id == "current" && s.current))
+            {
+                Some(s) => {
+                    s.revoked = true;
+                    Response::from_data(Vec::new()).with_status_code(204)
+                }
+                None => error(404, "sign_in_not_found", "no such sign-in"),
+            }
+        }
+        _ => error(404, "not_found", "no such route"),
+    }
+}
+
+/// The operator routes: `createInvite`, `adminListInvites`, `adminCancelInvite`,
+/// `adminListTenants` and `adminUpdateTenant`, for a subject made an operator only.
 fn admin(
     sh: &Shared,
     method: &Method,
@@ -1045,17 +1145,64 @@ fn admin(
                 return Ok(error(400, "invalid_request", "expires_at has passed"));
             }
             let code = b64url_encode(&inkluse_core::primitives::os_random::<32>());
+            let id = {
+                let h = hex_encode(&inkluse_core::primitives::os_random::<16>());
+                format!(
+                    "{}-{}-4{}-8{}-{}",
+                    &h[..8],
+                    &h[8..12],
+                    &h[13..16],
+                    &h[17..20],
+                    &h[20..]
+                )
+            };
             sh.invites.lock().expect("not poisoned").push(MockInvite {
+                id,
                 code: code.clone(),
                 quota_bytes,
                 expires_at_ms,
                 note: v["note"].as_str().map(str::to_string),
+                created_at_ms: crate::now_ms(),
                 used: false,
+                cancelled: false,
             });
             json(
                 201,
                 serde_json::json!({"code": code, "expires_at": expires_at_ms}),
             )
+        }
+        (Method::Get, "invites") => {
+            let listed: Vec<serde_json::Value> = sh
+                .invites
+                .lock()
+                .expect("not poisoned")
+                .iter()
+                .filter(|i| !i.used && !i.cancelled && i.expires_at_ms > crate::now_ms())
+                .map(|i| {
+                    let mut row = serde_json::json!({
+                        "id": i.id, "quota_bytes": i.quota_bytes,
+                        "created_at": i.created_at_ms, "expires_at": i.expires_at_ms,
+                    });
+                    if let Some(n) = &i.note {
+                        row["note"] = n.as_str().into();
+                    }
+                    row
+                })
+                .collect();
+            json(200, serde_json::json!({ "invites": listed }))
+        }
+        (Method::Delete, rest) if rest.starts_with("invites/") => {
+            let named = &rest["invites/".len()..];
+            let mut invites = sh.invites.lock().expect("not poisoned");
+            match invites.iter_mut().find(|i| {
+                i.id == named && !i.used && !i.cancelled && i.expires_at_ms > crate::now_ms()
+            }) {
+                Some(i) => {
+                    i.cancelled = true;
+                    Response::from_data(Vec::new()).with_status_code(204)
+                }
+                None => error(404, "invite_not_found", "no such invite"),
+            }
         }
         (Method::Get, "tenants") => {
             let listed: Vec<serde_json::Value> = anchor

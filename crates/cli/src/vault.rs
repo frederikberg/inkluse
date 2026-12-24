@@ -9,7 +9,7 @@ use inkluse_client::read_key::ReadKey;
 use inkluse_client::status::{Memory, StatusConfig};
 use inkluse_client::store::Store;
 use inkluse_client::store::folder::{FolderMode, FolderStore};
-use inkluse_client::store::http::{HttpStore, TokenProvider};
+use inkluse_client::store::http::{HttpStore, TokenProvider, check_address};
 use inkluse_core::keys::OwnerAnchor;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -26,17 +26,10 @@ pub enum Location {
 
 impl Location {
     pub fn parse(vault: &str) -> Result<Self> {
-        if let Some(rest) = vault.strip_prefix("http://") {
-            let host = rest.split(['/', ':']).next().unwrap_or("");
-            if !matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
-                return Err(Fail::usage(format!(
-                    "the vault {vault} is plain http: only a vault on this machine may be reached \
-                     without TLS; use https://"
-                )));
-            }
-            return Ok(Location::Http(vault.trim_end_matches('/').to_owned()));
-        }
-        if vault.starts_with("https://") {
+        let lower = vault.to_ascii_lowercase();
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            check_address(vault)
+                .map_err(|why| Fail::usage(format!("the vault {vault} is refused: {why}")))?;
             return Ok(Location::Http(vault.trim_end_matches('/').to_owned()));
         }
         if vault.contains("://") {
@@ -153,6 +146,7 @@ pub fn save_memory(cfg: &Config, m: &Memory) -> Result<()> {
 /// The read key's text, from `read_key_from`. A key command that fails
 /// means the key is locked, and says so in one line a caller can act on.
 pub fn read_key_text(cfg: &Config) -> Result<Zeroizing<String>> {
+    crate::memory::note_if_unlocked();
     let spec = cfg.read_key_from.as_deref().ok_or_else(|| {
         Fail::usage("set `read_key_from` in the configuration or pass --read-key-from")
     })?;
@@ -182,6 +176,7 @@ pub fn parse_read_key(text: &str) -> Result<ReadKey> {
 
 /// The archive key, from `archive_key_from` or the terminal.
 pub fn owner(cfg: &Config) -> Result<(Owner, Zeroizing<String>)> {
+    crate::memory::note_if_unlocked();
     let text = match &cfg.archive_key_from {
         Some(spec) => Place::parse(spec, "archive_key_from")?.read("the archive key")?,
         None => prompt("Archive key (inkluse-archive-key-1.…)").map_err(|f| {

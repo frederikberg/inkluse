@@ -7,11 +7,13 @@ mod fail;
 mod importer;
 mod keyless;
 mod login;
+mod memory;
 mod operator;
 mod output;
 mod owner;
 mod read;
 mod secret;
+mod sign_ins;
 mod time;
 mod vault;
 
@@ -35,7 +37,7 @@ _from name where one comes from, options ending in -to where one goes:
   cmd:<command>  a shell command whose output is the key, or whose input
                  receives it:  read_key_from = \"cmd:pass show inkluse/read-key\"
 
-Without a key: login, logout, status, mirror, verify --chains, members.
+Without a key: login, logout, status, mirror, verify --chains, members, sign-ins.
 With the read key: sync, search, read, chats, people, stats, sql, media,
 verify --blobs, export. The first sync configures this computer from it.
 The local copy holds the text: search, read, chats, people, stats, sql and
@@ -48,7 +50,7 @@ backup key (signal_key_from): import; signal-key derive makes that key from
 Signal's recovery key; debug changed (read key) names the fields behind a
 tripped breaker.
 As the vault's operator (a sign-in it lists in auth.operator_subjects), with
-no key: operator invite, operator archives, operator quota.
+no key: operator invite, operator invites, operator archives, operator quota.
 
 Output is a table; --json prints one JSON document per line instead, whose
 shape `inkluse schema --json` gives as a JSON Schema. Text other people
@@ -203,6 +205,20 @@ enum Cmd {
     /// Sign-ins that may use the archive at the vault
     #[command(subcommand)]
     Members(MembersCmd),
+    /// Your sign-ins at the vault, each phone and computer; `end` ends one
+    #[command(
+        long_about = "Your sign-ins at the vault, each phone and computer, with the name the app \
+        gave it and when it last used the vault; `inkluse sign-ins end <ID>` ends one.\n\n\
+        Name a sign-in by the first characters of the id the table shows. An ended sign-in is \
+        refused by the vault from then on: this is how a lost phone stops reaching the archive. \
+        It does not end the phone's session at the identity provider, which stays valid there \
+        until it is ended there too. Where the vault cannot tell one phone's sign-in from \
+        another's (auth.native_handle_claim), ending one ends them all."
+    )]
+    SignIns {
+        #[command(subcommand)]
+        end: Option<SignInsCmd>,
+    },
     /// Verify and copy what the vault holds into the local copy
     #[command(
         long_about = "Verify and copy what the vault holds into the local copy.\n\n\
@@ -392,8 +408,8 @@ enum OperatorCmd {
     /// Make an invite code that lets another person create one archive
     #[command(
         long_about = "Make an invite code that lets another person create one archive.\n\n\
-        The code is printed alone on standard output, or goes to --to; it is shown only once, \
-        creates one archive and is valid until it expires. The person signs in at the vault's \
+        The code goes to --to, by default to standard output, which must not be a terminal; it \
+        is shown only once, creates one archive and is valid until it expires. The person signs in at the vault's \
         identity provider and enters the code where the phone app creates the archive, or \
         passes it to `inkluse init --invite-from`. Needs a sign-in the vault lists as an operator."
     )]
@@ -408,9 +424,19 @@ enum OperatorCmd {
         /// A note the vault keeps with the invite, such as whom it is for
         #[arg(long, value_name = "TEXT")]
         note: Option<String>,
-        /// Where the code goes instead of standard output
+        /// Where the code goes (default: standard output, which must not be a terminal)
         #[arg(long, value_name = "SINK")]
         to: Option<String>,
+    },
+    /// Invite codes that can still be used; `cancel` ends one
+    #[command(
+        long_about = "Invite codes that can still be used: neither used, expired nor cancelled. \
+        A code itself is never shown again; name an invite by the first characters of the id the \
+        table shows. `inkluse operator invites cancel <ID>` makes its code unusable."
+    )]
+    Invites {
+        #[command(subcommand)]
+        cancel: Option<InvitesCmd>,
     },
     /// Every archive of the vault: created, used, quota
     Archives,
@@ -421,6 +447,26 @@ enum OperatorCmd {
         /// The new quota: bytes, or a size such as 500 MB or 50 GiB
         #[arg(value_name = "SIZE")]
         size: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SignInsCmd {
+    /// End a sign-in: the vault refuses it from now on
+    End {
+        /// The sign-in, by the first characters of its id as `sign-ins` shows it
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum InvitesCmd {
+    /// Cancel an invite: its code is refused from now on
+    Cancel {
+        /// The invite, by the first characters of its id as `operator invites` shows it
+        #[arg(value_name = "ID")]
+        id: String,
     },
 }
 
@@ -530,6 +576,10 @@ fn run(cli: Cli) -> fail::Result<Code> {
         Cmd::Members(MembersCmd::Add { subject, reader: _ }) => {
             keyless::members_add(&cfg, j, &subject)
         }
+        Cmd::SignIns { end: None } => sign_ins::list(&cfg, j),
+        Cmd::SignIns {
+            end: Some(SignInsCmd::End { id }),
+        } => sign_ins::end(&cfg, j, &id),
         Cmd::Sync { from_start } => read::sync(&cfg, j, from_start),
         Cmd::Search {
             terms,
@@ -621,6 +671,10 @@ fn run(cli: Cli) -> fail::Result<Code> {
             note.as_deref(),
             to.as_deref(),
         ),
+        Cmd::Operator(OperatorCmd::Invites { cancel: None }) => operator::invites(&cfg, j),
+        Cmd::Operator(OperatorCmd::Invites {
+            cancel: Some(InvitesCmd::Cancel { id }),
+        }) => operator::cancel(&cfg, j, &id),
         Cmd::Operator(OperatorCmd::Archives) => operator::archives(&cfg, j),
         Cmd::Operator(OperatorCmd::Quota { archive, size }) => {
             operator::quota(&cfg, j, &archive, &size)
@@ -628,8 +682,9 @@ fn run(cli: Cli) -> fail::Result<Code> {
     }
 }
 
-/// No core dump of this process, and no tracing by another process of the
-/// same user. Cheap; the guarantees do not rest on it.
+/// No core dump of this process, no tracing by another process of the same
+/// user, and its memory locked out of swap where the system allows. Cheap;
+/// the guarantees do not rest on it.
 fn harden() {
     use rustix::process::{DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit};
     let _ = setrlimit(
@@ -640,6 +695,7 @@ fn harden() {
         },
     );
     let _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
+    memory::lock();
 }
 
 fn main() -> ExitCode {

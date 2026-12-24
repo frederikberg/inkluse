@@ -60,36 +60,11 @@ fn millis(t: SystemTime) -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// `url` if the library may talk to it: `https://` anywhere, plain
-/// `http://` only to this device itself, where no network carries it.
+/// `url` if the library may talk to it (`inkluse_client`'s address check).
 fn vault_url(url: &str) -> Result<&str, MobileError> {
-    let refused = |detail: &str| MobileError::InvalidAddress {
+    inkluse_client::store::http::check_address(url).map_err(|detail| MobileError::InvalidAddress {
         detail: detail.to_owned(),
-    };
-    let lower = url.to_ascii_lowercase();
-    if lower.starts_with("https://") {
-        return Ok(url);
-    }
-    let Some(rest) = lower.strip_prefix("http://") else {
-        return Err(refused("the address does not start with https://"));
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host_port = authority.rsplit('@').next().unwrap_or_default();
-    let host = match host_port.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or_default(),
-        None => host_port.split(':').next().unwrap_or_default(),
-    };
-    let loopback = host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback());
-    if loopback {
-        Ok(url)
-    } else {
-        Err(refused(
-            "plain http:// is refused except to this device itself; use https://",
-        ))
-    }
+    })
 }
 
 /// Why a call failed. Failures of an import run that a person can act on are
@@ -207,30 +182,11 @@ mod tests {
     }
 
     #[test]
-    fn plain_http_reaches_only_this_device() {
-        for ok in [
-            "https://inkluse.example.org",
-            "HTTPS://inkluse.example.org/x",
-            "http://localhost:8080",
-            "http://127.0.0.1:1234/api",
-            "http://[::1]:8000",
-        ] {
-            assert!(vault_url(ok).is_ok(), "{ok}");
-        }
-        for refused in [
-            "http://inkluse.example.org",
-            "http://10.0.2.2:8000",
-            "http://127.0.0.1.example.org",
-            "http://localhost.example.org",
-            "http://user@inkluse.example.org",
-            "http://localhost@inkluse.example.org",
-            "ftp://localhost",
-            "inkluse.example.org",
-        ] {
-            assert!(
-                matches!(vault_url(refused), Err(MobileError::InvalidAddress { .. })),
-                "{refused}"
-            );
-        }
+    fn an_address_the_check_refuses_is_an_invalid_address() {
+        assert!(vault_url("https://inkluse.example.org").is_ok());
+        assert!(matches!(
+            vault_url("http://localhost:80@inkluse.example.org/"),
+            Err(MobileError::InvalidAddress { .. })
+        ));
     }
 }
