@@ -169,6 +169,10 @@ ROUTES: dict[str, Route] = {
             "json": {"quota_bytes": 1, "expires_at": now_ms() + 60_000},
         },
     ),
+    "GET /api/v1/admin/invites": Route("operator", lambda t: {"path": "/api/v1/admin/invites"}),
+    "DELETE /api/v1/admin/invites/{invite}": Route(
+        "operator", lambda t: {"path": f"/api/v1/admin/invites/{uuid.uuid4()}"}
+    ),
     "GET /api/v1/admin/tenants": Route("operator", lambda t: {"path": "/api/v1/admin/tenants"}),
     "PATCH /api/v1/admin/tenants/{tenant}": Route(
         "operator",

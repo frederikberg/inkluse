@@ -1026,6 +1026,68 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+    get:
+      tags: [operator]
+      operationId: adminListInvites
+      summary: The invite codes that can still be used (operator)
+      description: |
+        Every invite that is neither used, expired nor cancelled, oldest first. The code itself is
+        not in the answer: the vault keeps only its hash.
+      responses:
+        "200":
+          description: Invites
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invites]
+                properties:
+                  invites:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, quota_bytes, created_at, expires_at]
+                      properties:
+                        id:
+                          type: string
+                          description: A UUID; names the invite in adminCancelInvite
+                        quota_bytes:
+                          type: integer
+                        created_at:
+                          $ref: "#/components/schemas/Time"
+                        expires_at:
+                          $ref: "#/components/schemas/Time"
+                        note:
+                          type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v1/admin/invites/{invite}:
+    parameters:
+      - name: invite
+        in: path
+        required: true
+        schema:
+          type: string
+        description: An invite id as adminListInvites shows it
+    delete:
+      tags: [operator]
+      operationId: adminCancelInvite
+      summary: Cancel an invite code that can still be used (operator)
+      description: |
+        The code is refused from then on (403 `invite_invalid` at createTenant). An invite that is
+        used, expired, cancelled or unknown is 404 `invite_not_found`.
+      responses:
+        "204":
+          description: Cancelled
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /api/v1/admin/tenants:
     get:
