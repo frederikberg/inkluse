@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Request, Response
-from sqlalchemy import select, update
+from sqlalchemy import ColumnElement, delete, select, update
 
 from inkluse_vault.access import OWNER_ANCHOR_PATTERN, CallerDep, DbDep, OperatorDep
 from inkluse_vault.auth.sign_ins import SignInRegistry
@@ -20,6 +20,8 @@ from inkluse_vault.schemas import (
     AdminTenants,
     CreateInvite,
     InviteOut,
+    InviteRow,
+    Invites,
     SignInOut,
     SignIns,
     UpdateQuota,
@@ -113,6 +115,61 @@ async def create_invite(body: CreateInvite, db: DbDep, who: OperatorDep) -> Invi
             )
         )
     return InviteOut(code=code, expires_at=body.expires_at)
+
+
+def _still_good() -> ColumnElement[bool]:
+    """An invite that is neither used nor expired (a cancelled one has no row)."""
+    return (Invite.used_at.is_(None)) & (Invite.expires_at > datetime.now(UTC))
+
+
+@router.get(
+    "/api/v1/admin/invites",
+    operation_id="adminListInvites",
+    response_model=Invites,
+    response_model_exclude_none=True,
+    tags=["operator"],
+)
+async def admin_list_invites(db: DbDep, who: OperatorDep) -> Invites:
+    """The invites that can still be used, oldest first; never a code."""
+    async with db.transaction() as session:
+        rows = await session.scalars(
+            select(Invite).where(_still_good()).order_by(Invite.created_at, Invite.id)
+        )
+        return Invites(
+            invites=[
+                InviteRow(
+                    id=str(row.id),
+                    quota_bytes=row.quota_bytes,
+                    created_at=ms(row.created_at),
+                    expires_at=ms(row.expires_at),
+                    note=row.note,
+                )
+                for row in rows
+            ]
+        )
+
+
+@router.delete(
+    "/api/v1/admin/invites/{invite}",
+    operation_id="adminCancelInvite",
+    status_code=204,
+    tags=["operator"],
+)
+async def admin_cancel_invite(
+    invite: Annotated[str, Path()], db: DbDep, who: OperatorDep
+) -> Response:
+    """Cancel an invite that can still be used: its row goes, so its code is unknown."""
+    try:
+        target = uuid.UUID(invite)
+    except ValueError as exc:
+        raise Refused("invite_not_found", "no such invite", 404) from exc
+    async with db.transaction() as session:
+        result = await session.execute(
+            delete(Invite).where(Invite.id == target, _still_good()).returning(Invite.id)
+        )
+        if result.scalar_one_or_none() is None:
+            raise Refused("invite_not_found", "no such invite", 404)
+    return Response(status_code=204)
 
 
 @router.get(

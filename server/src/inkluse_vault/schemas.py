@@ -222,6 +222,22 @@ class InviteOut(BaseModel):
     expires_at: int
 
 
+class InviteRow(BaseModel):
+    """An invite that can still be used, as the operator lists it."""
+
+    id: str
+    quota_bytes: int
+    created_at: int
+    expires_at: int
+    note: str | None = None
+
+
+class Invites(BaseModel):
+    """The invites that can still be used."""
+
+    invites: list[InviteRow]
+
+
 class AdminTenant(BaseModel):
     """A tenant as the operator sees it."""
 
