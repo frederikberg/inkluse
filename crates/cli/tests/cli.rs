@@ -108,6 +108,7 @@ fn help_lists_the_command_set() {
         "redact",
         "purge",
         "import",
+        "sign-ins",
         "signal-key",
         "debug",
         "operator",
