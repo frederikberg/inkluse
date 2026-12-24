@@ -121,7 +121,10 @@ inkluse media get <message id> --out photo.jpg       # an attachment, verified
 inkluse export --plain ~/inkluse-export              # SQLite of the views, JSON lines per chat, media
 ```
 
-Every record is verified against the owner's keys before `sync` applies it. Messages whose
+Every record is verified against the owner's keys before `sync` applies it. A revocation that cuts
+below a seal the local copy verified stops `sync` (exit 6) and removes nothing: the device that
+answered *Lost or stolen* was shown an older seal than this computer holds. If the cut is what you
+meant, `inkluse sync --accept-revocation <device>` applies it. Messages whose
 disappearing timer ran out and messages deleted for everyone are in the archive and left out of
 reading commands unless `--include-expired` or `--include-deleted` asks for them. Your own
 messages name `you` as their author, in `search`, `read`, `people` and the views `sql` reads;
@@ -175,9 +178,14 @@ terminal; `--yes` skips the question.
   apps do the same when you create the archive there.
 - `inkluse read-key --to <sink>` issues a read key for every generation of the archive.
 - `inkluse rotate` starts a new key generation: every read key issued before reads nothing
-  written from then on.
+  written from then on. A phone learns of it at its next run, which then asks for the archive key
+  (*The archive got a new key*): paste it there within a day. A phone that writes on under the old
+  generation after that was not shown the new device list by the vault, and the old read key keeps
+  reading what it writes; `sync` and `status` then say *ROTATION NOT SEEN* and exit 12.
 - `inkluse device list`, and `inkluse device retire <id>` for a device out of use (`--lost`
-  revokes it and rotates).
+  revokes it and rotates). With `--lost` it first says at which seal it cuts and what that
+  discards, and signs exactly that cut. A device the vault shows records of but no valid seal is
+  revoked only with `--no-valid-seal` as well, since then nothing it ever archived counts.
 - `inkluse redact --chat <id> --author <id> --sent-ms <ms>` removes one message, its revisions
   and its files from the vault, and the note it leaves keeps the phone from archiving either
   again. It works from the local copy, synced first. Copies elsewhere (mirrors, other local
@@ -214,8 +222,11 @@ an invite, and what else they need, is in
 
 <p align="center"><img src="images/terminal-status.svg" alt="A terminal running inkluse status: one device whose phone clock and source clock are both fresh, so the outcome is ok" width="100%"></p>
 
-`inkluse status` needs no key. It prints both clocks of every watched device: when the phone last
-ran (its newest checkpoint) and the newest Signal backup it archived. It also compares the
+`inkluse status` needs no key. It prints three clocks of every watched device: when the phone last
+ran (its newest checkpoint), the newest Signal backup it archived, and its newest seal, which a
+phone writes at least once a week and which carries the two hash-based signatures. The seal clock
+is what still ages if Ed25519 signatures could be forged ([trust-model.md](trust-model.md)); its
+warning and alarm come later than the other two's. It also compares the
 device list, every stream and the files with what this computer verified before. For the files it
 remembers the id of every file the vault listed, about 22 bytes a file, in `state_dir`. A file the
 vault stops listing is an alarm (exit 7) unless a redaction the owner signed names it, and it
@@ -223,7 +234,7 @@ stays an alarm on every run until the message that names it is redacted. `status
 a file is listed; `inkluse verify --blobs --all` (read key) checks the files' contents. Run daily, it is the alarm
 for a phone that is off, gets no background time or has notifications denied, and the witness
 that the vault does not roll the archive back. Its thresholds are `[clocks]` in the
-configuration. In the picture above, both clocks are fresh and the outcome is *ok*. Once a clock
+configuration. In the picture above, every clock is fresh and the outcome is *ok*. Once a clock
 is past its alarm, for example because Signal stopped writing backups while the phone still
 runs, `status` says *stale* and exits 4, and every reading command says the same in its
 `archive:` line.
@@ -283,6 +294,7 @@ runs `inkluse mirror --to <dir>` daily, with `<dir>` on a disk that is not the v
 | 9 | the read key is locked: its command failed |
 | 10 | not configured: this computer has not been given a read key yet |
 | 11 | a newer read key is needed |
+| 12 | a watched device writes on under a key generation the device list retired: a read key from before that rotation reads what it writes |
 
 ## Importing on a computer
 
