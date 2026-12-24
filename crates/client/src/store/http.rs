@@ -111,6 +111,36 @@ fn agent(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
+/// `url` if the library may talk to it: `https://` anywhere, plain `http://`
+/// only to this machine itself (a loopback address or `localhost`), where no
+/// network carries it. The host is what follows the last `@` of the
+/// authority, so `http://localhost:80@host/` is `host`'s address. Otherwise
+/// the reason, in a sentence.
+pub fn check_address(url: &str) -> std::result::Result<&str, &'static str> {
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("https://") {
+        return Ok(url);
+    }
+    let Some(rest) = lower.strip_prefix("http://") else {
+        return Err("the address does not start with https://");
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let host = match host_port.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host_port.split(':').next().unwrap_or_default(),
+    };
+    let loopback = host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if loopback {
+        Ok(url)
+    } else {
+        Err("plain http:// is refused except to this device itself; use https://")
+    }
+}
+
 /// One archive the signed-in caller is a member of (operation listTenants).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Membership {
@@ -182,9 +212,10 @@ pub struct AdminTenant {
     pub quota_bytes: u64,
 }
 
-/// One JSON request to an operator route of the vault at `base_url`, as the
-/// caller of `tokens`; the answer, whatever its status.
-fn operator_call(
+/// One JSON request to a route of the vault at `base_url` that needs no
+/// tenant (an operator route, the caller's sign-ins), as the caller of
+/// `tokens`; the answer, whatever its status.
+fn signed_call(
     base_url: &str,
     tokens: &dyn TokenProvider,
     timeout: Duration,
@@ -200,6 +231,8 @@ fn operator_call(
         &Patience::default(),
         |auth| match (method, &body) {
             ("GET", None) => auth.apply(agent.get(&url)).call(),
+            ("DELETE", None) => auth.apply(agent.delete(&url)).call(),
+            ("POST", None) => auth.apply(agent.post(&url)).send_empty(),
             ("POST", Some(b)) => auth
                 .apply(agent.post(&url))
                 .header("Content-Type", JSON)
@@ -234,7 +267,7 @@ pub fn create_invite(
     if let Some(n) = note {
         body["note"] = n.into();
     }
-    let a = operator_call(
+    let a = signed_call(
         base_url,
         tokens,
         timeout,
@@ -271,7 +304,7 @@ pub fn admin_tenants(
     struct List {
         tenants: Vec<Item>,
     }
-    let a = operator_call(
+    let a = signed_call(
         base_url,
         tokens,
         timeout,
@@ -308,13 +341,174 @@ pub fn set_quota(
     oa: &OwnerAnchor,
     quota_bytes: u64,
 ) -> Result<()> {
-    let a = operator_call(
+    let a = signed_call(
         base_url,
         tokens,
         timeout,
         "PATCH",
         &format!("/api/v1/admin/tenants/{}", hex_encode(oa)),
         Some(&serde_json::json!({ "quota_bytes": quota_bytes })),
+    )?;
+    match a.status {
+        204 => Ok(()),
+        _ => Err(a.error()),
+    }
+}
+
+/// One invite code that can still be used (operation adminListInvites,
+/// operator). The vault keeps only the code's hash, so the code is not here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingInvite {
+    pub id: String,
+    pub quota_bytes: u64,
+    pub created_at_ms: i64,
+    pub expires_at_ms: i64,
+    pub note: Option<String>,
+}
+
+/// The invite codes of the vault that are neither used, expired nor
+/// cancelled, oldest first (operation adminListInvites, operator).
+pub fn list_invites(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+) -> Result<Vec<PendingInvite>> {
+    #[derive(Deserialize)]
+    struct Item {
+        id: String,
+        quota_bytes: u64,
+        created_at: i64,
+        expires_at: i64,
+        note: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        invites: Vec<Item>,
+    }
+    let a = signed_call(
+        base_url,
+        tokens,
+        timeout,
+        "GET",
+        "/api/v1/admin/invites",
+        None,
+    )?;
+    if a.status != 200 {
+        return Err(a.error());
+    }
+    let list: List = a.json()?;
+    Ok(list
+        .invites
+        .into_iter()
+        .map(|i| PendingInvite {
+            id: i.id,
+            quota_bytes: i.quota_bytes,
+            created_at_ms: i.created_at,
+            expires_at_ms: i.expires_at,
+            note: i.note,
+        })
+        .collect())
+}
+
+/// Cancels the invite `id` (operation adminCancelInvite, operator); its
+/// code is refused from then on.
+pub fn cancel_invite(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+    id: &str,
+) -> Result<()> {
+    let a = signed_call(
+        base_url,
+        tokens,
+        timeout,
+        "DELETE",
+        &format!("/api/v1/admin/invites/{id}"),
+        None,
+    )?;
+    match a.status {
+        204 => Ok(()),
+        _ => Err(a.error()),
+    }
+}
+
+/// One sign-in of the caller at the vault (operation listSignIns).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInRow {
+    pub id: String,
+    /// `native`, `browser` or `machine`.
+    pub kind: String,
+    /// The name the app gave it; `None` for one that sent none.
+    pub device_name: Option<String>,
+    pub created_at_ms: i64,
+    pub last_seen_at_ms: i64,
+    pub revoked: bool,
+    /// The sign-in this very call was made with.
+    pub current: bool,
+}
+
+/// The caller's sign-ins (operation listSignIns), oldest first.
+pub fn list_sign_ins(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+) -> Result<Vec<SignInRow>> {
+    #[derive(Deserialize)]
+    struct Item {
+        id: String,
+        kind: String,
+        device_name: Option<String>,
+        created_at: i64,
+        last_seen_at: i64,
+        revoked: bool,
+        current: Option<bool>,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        sign_ins: Vec<Item>,
+    }
+    let a = signed_call(
+        base_url,
+        tokens,
+        timeout,
+        "GET",
+        "/api/v1/me/sign-ins",
+        None,
+    )?;
+    if a.status != 200 {
+        return Err(a.error());
+    }
+    let list: List = a.json()?;
+    Ok(list
+        .sign_ins
+        .into_iter()
+        .map(|i| SignInRow {
+            id: i.id,
+            kind: i.kind,
+            device_name: i.device_name,
+            created_at_ms: i.created_at,
+            last_seen_at_ms: i.last_seen_at,
+            revoked: i.revoked,
+            current: i.current.unwrap_or(false),
+        })
+        .collect())
+}
+
+/// Revokes the caller's sign-in `id`, or `current` for the one this call is
+/// made with (operation revokeSignIn).
+pub fn revoke_sign_in(
+    base_url: &str,
+    tokens: &dyn TokenProvider,
+    timeout: Duration,
+    id: &str,
+) -> Result<()> {
+    let a = signed_call(
+        base_url,
+        tokens,
+        timeout,
+        "POST",
+        &format!("/api/v1/me/sign-ins/{id}/revoke"),
+        None,
     )?;
     match a.status {
         204 => Ok(()),
@@ -1194,6 +1388,36 @@ mod tests {
             status,
             content_type: content_type.into(),
             body: body.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn plain_http_reaches_only_this_machine() {
+        for ok in [
+            "https://inkluse.example.org",
+            "HTTPS://inkluse.example.org/x",
+            "http://localhost:8080",
+            "http://127.0.0.1:1234/api",
+            "http://[::1]:8000",
+            "http://me@localhost:8080",
+        ] {
+            assert!(check_address(ok).is_ok(), "{ok}");
+        }
+        for refused in [
+            "http://inkluse.example.org",
+            "http://10.0.2.2:8000",
+            "http://127.0.0.1.example.org",
+            "http://localhost.example.org",
+            "http://user@inkluse.example.org",
+            "http://localhost@inkluse.example.org",
+            "http://localhost:80@evil.example/",
+            "http://127.0.0.1:80@evil.example",
+            "http://[::1]:80@evil.example/",
+            "http://localhost:80@evil.example:8080/x?y=localhost",
+            "ftp://localhost",
+            "inkluse.example.org",
+        ] {
+            assert!(check_address(refused).is_err(), "{refused}");
         }
     }
 

@@ -108,20 +108,27 @@ impl Place {
         Ok(Zeroizing::new(text.to_owned()))
     }
 
-    /// Writes `text` and a newline. Standard output must not be a terminal:
-    /// a key on a screen is a key in a scrollback buffer.
+    /// Refuses standard output on a terminal, which [`Place::write`] would
+    /// refuse too: a key on a screen is a key in a scrollback buffer. Asked
+    /// before something is made that could not be delivered.
+    pub fn check_writable(&self, what: &str) -> Result<()> {
+        if matches!(self, Place::Std) && std::io::stdout().is_terminal() {
+            return Err(Fail::usage(format!(
+                "refusing to print {what} on a terminal; pipe it into a command, or name a sink \
+                 (file:<path>, fd:<n>, cmd:<command>)"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Writes `text` and a newline. Standard output must not be a terminal.
     pub fn write(&self, what: &str, text: &str) -> Result<()> {
         let io = |e: std::io::Error| Fail::io(format!("writing {what}"), e);
         let line = Zeroizing::new(format!("{text}\n"));
+        self.check_writable(what)?;
         match self {
             Place::Std => {
                 let mut out = std::io::stdout();
-                if out.is_terminal() {
-                    return Err(Fail::usage(format!(
-                        "refusing to print {what} on a terminal; pipe it into a command, or name \
-                         a sink (file:<path>, fd:<n>, cmd:<command>)"
-                    )));
-                }
                 out.write_all(line.as_bytes())
                     .and_then(|_| out.flush())
                     .map_err(io)

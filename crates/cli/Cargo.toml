@@ -22,7 +22,7 @@ inkluse-replica = { path = "../replica" }
 inkluse-signal-backup = { path = "../signal-backup" }
 prost.workspace = true
 prost-reflect.workspace = true
-rustix = { workspace = true, features = ["process", "termios"] }
+rustix = { workspace = true, features = ["mm", "process", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

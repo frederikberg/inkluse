@@ -66,9 +66,9 @@ phones:
 ## Operators, invites and archives
 
 - **Operators** (`auth.operator_subjects`) administer the vault with `inkluse operator`: invite
-  codes, every archive's usage, quotas ([command-line.md](command-line.md#running-a-vault); the
-  routes are under `/api/v1/admin` in [`spec/api/openapi.yaml`](../spec/api/openapi.yaml)). Being
-  an operator grants no access to any archive's data. An operator may create an archive without
+  codes (made, listed, cancelled), every archive's usage, quotas
+  ([command-line.md](command-line.md#running-a-vault); the routes are under `/api/v1/admin` in
+  [`spec/api/openapi.yaml`](../spec/api/openapi.yaml)). Being an operator grants no access to any archive's data. An operator may create an archive without
   an invite; it gets the quota `auth.operator_quota_bytes`.
 - **Everyone else** creates an archive with an invite code, typed into the phone app where the
   archive is created, or with `inkluse init --invite-from …` on a computer
@@ -85,8 +85,9 @@ Another person needs four things from whoever runs the vault:
 - **A sign-in at the vault's identity provider.** How they get one is that provider's business: an
   account you create for them, an invitation of its own, or a login it federates.
 - **An invite code.** Signed in as an operator, run `inkluse operator invite --note "<whom it is
-  for>"` and send them the line it prints. The code creates one archive, once, before it expires;
-  it sets that archive's quota.
+  for>"` and pipe the line it writes into the message (or `--to <sink>`; it is not printed on a
+  terminal). The code creates one archive, once, before it expires; it sets that archive's quota. A code sent to the wrong
+  person is cancelled with `inkluse operator invites cancel <id>`.
 - **The app.** On an iPhone, a TestFlight invitation from whoever ships the build they install
   (a build of your own: [development.md](development.md#shipping-your-own-iphone-build)); on
   Android, the APK attached to each release.

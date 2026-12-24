@@ -1332,6 +1332,16 @@ def step8(p: Proof, w: World) -> None:
         r.stdout[-300:] + r.stderr[-300:],
     )
 
+    listed = owner.run("operator", "invites").doc().get("invites", [])
+    p.check(
+        8,
+        "operator invites lists the code that can still be used, with its note and no code",
+        [i.get("note") for i in listed] == ["for a friend"]
+        and code.read_text().strip() not in str(listed),
+        CLI,
+        listed,
+    )
+
     friend = w.computer("friend", FRIEND, vault=w.vault.url)
     r = friend.run("operator", "archives")
     p.check(
@@ -1366,6 +1376,21 @@ def step8(p: Proof, w: World) -> None:
         r.stderr[-300:],
     )
 
+    wrong = p.out / "keys" / "invite-cancelled"
+    owner.run("operator", "invite", "--to", f"file:{wrong}")
+    left = owner.run("operator", "invites").doc().get("invites", [])
+    r = owner.run("operator", "invites", "cancel", left[0]["id"][:8]) if len(left) == 1 else None
+    r2 = stranger.run(
+        "init", "--archive-key-to", f"file:{p.out / 'keys' / 'stranger-archive-key-2'}",
+        "--invite-from", f"file:{wrong}",
+    )  # fmt: skip
+    p.check(
+        8,
+        "a cancelled invite code creates no archive (operator invites cancel)",
+        r is not None and r.code == 0 and r2.code == 1 and "invite_invalid" in r2.stderr,
+        VAULT,
+        {"listed": left, "cancel": r and r.stderr[-200:], "init": r2.stderr[-300:]},
+    )
     r = owner.run("operator", "archives")
     rows = r.doc().get("archives", [])
     theirs = [a for a in rows if a.get("owner_anchor") == friend_anchor]
