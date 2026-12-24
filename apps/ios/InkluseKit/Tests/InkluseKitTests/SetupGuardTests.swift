@@ -259,18 +259,50 @@ final class SetupGuardTests: XCTestCase {
         XCTAssertTrue(fromPasswordManager)
     }
 
-    func testBackFromANewKeyForgetsIt() async throws {
+    func testBackFromANewKeyKeepsItForTheNextCreate() async throws {
         let secrets = MemorySecretStore()
         let setup = model(secrets: secrets, progress: MemoryProgressStore())
         setup.addressText = "vault.example.org"
         await setup.signIn()
         await setup.chooseCreate()
-        XCTAssertTrue(setup.showsArchiveKey)
-        XCTAssertNotNil(secrets.read(.interimArchiveKey))
+        guard case .newKey(let shown) = setup.archivePhase else { return XCTFail("\(setup.archivePhase)") }
 
+        // The person may have saved it already: Back and Create again show the same key.
         await setup.backToChoice()
-        XCTAssertNil(secrets.read(.interimArchiveKey), "a key not pasted back is not kept")
         XCTAssertFalse(setup.showsArchiveKey)
+        XCTAssertEqual(setup.archivePhase, .choose(found: []))
+        await setup.chooseCreate()
+        XCTAssertEqual(setup.archivePhase, .newKey(shown))
+
+        // Back from the screen that takes an existing archive's key keeps nothing.
+        await setup.backToChoice()
+        await setup.chooseExisting(anchor: nil)
+        await setup.backToChoice()
+        XCTAssertNil(secrets.read(.interimArchiveKey))
+    }
+
+    func testAFailedLookForArchivesOffersTryAgainNotCreate() async throws {
+        let engine = FakeEngine(script: .fresh, vaultDirectory: directory.appendingPathComponent("vault"))
+        engine.failArchiveLookups = 1
+        let setup = model(secrets: MemorySecretStore(), progress: MemoryProgressStore(), engine: engine)
+        setup.addressText = "vault.example.org"
+        await setup.signIn()
+        XCTAssertEqual(setup.archivePhase, .lookupFailed)
+        XCTAssertNotNil(setup.message)
+
+        await setup.retryLoadingArchives()
+        XCTAssertEqual(setup.archivePhase, .choose(found: []))
+        XCTAssertNil(setup.message)
+    }
+
+    func testAPlainHttpAddressIsAnsweredWithHttps() async throws {
+        let setup = model(secrets: MemorySecretStore(), progress: MemoryProgressStore())
+        setup.addressText = "http://example.org"
+        await setup.signIn()
+        XCTAssertEqual(setup.message, "The address has to start with https://.")
+        setup.addressText = "vault example"
+        await setup.signIn()
+        XCTAssertEqual(setup.message, "Type the server's address, such as inkluse.example.org.")
     }
 
     // MARK: Set up this phone again

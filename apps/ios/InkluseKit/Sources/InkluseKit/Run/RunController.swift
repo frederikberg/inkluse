@@ -19,6 +19,9 @@ public final class RunController {
         public var total: UInt64
         public var bytesSent: UInt64
         public var bytesTotal: UInt64
+        /// What the media still to send takes at the speed measured since the media began, once
+        /// they have run for `RunController.rateAfter`.
+        public var secondsLeft: Double? = nil
 
         /// 0 to 1, by bytes once there are any to send, by steps before.
         public var fraction: Double {
@@ -46,6 +49,11 @@ public final class RunController {
     /// Called on the main actor after every run, with its outcome: notifications, the nightly
     /// task, the continued-processing task all follow from here.
     public var onRunEnded: (@MainActor (RunOutcome, Trigger?) -> Void)?
+    /// Called on the main actor at an import's first progress. The library has written by then
+    /// that an import is under way, so the status read now is what a process ended mid-run leaves:
+    /// the notifications and the nightly task planned from it hold even if the app never sees the
+    /// run end.
+    public var onImportStarted: (@MainActor (Trigger) -> Void)?
 
     public var isImporting: Bool {
         if case .importing = activity { return true }
@@ -67,6 +75,11 @@ public final class RunController {
     /// media once it has stopped.
     private var activeMode: RunMode?
     private var restartWithoutMedia = false
+    /// When the media of the active run began to go up, and what had gone up then.
+    private var mediaSince: (at: Date, bytes: UInt64)?
+
+    /// How long the media run before a time left is said.
+    public static let rateAfter: TimeInterval = 60
 
     public init(
         engine: any Engine, secrets: any SecretStore, progress: any ProgressStore, tokens: any TokenProvider,
@@ -227,6 +240,7 @@ public final class RunController {
         } while true
         activeMode = nil
         restartWithoutMedia = false
+        mediaSince = nil
         if let requested = cancelRequestedAt {
             lastCancelSeconds = now().timeIntervalSince(requested)
             cancelRequestedAt = nil
@@ -266,8 +280,31 @@ public final class RunController {
     }
 
     private func apply(_ progress: Progress) {
-        guard case .importing(let trigger, _) = activity else { return }
+        guard case .importing(let trigger, let before) = activity else { return }
+        var progress = progress
+        progress.secondsLeft = secondsLeft(progress)
         activity = .importing(trigger, progress)
+        if before == nil {
+            refreshStatus()
+            onImportStarted?(trigger)
+        }
+    }
+
+    /// The time left of the media, from the bytes sent over the time since they began.
+    private func secondsLeft(_ progress: Progress) -> Double? {
+        guard progress.phase == .media, progress.bytesTotal > 0 else {
+            mediaSince = nil
+            return nil
+        }
+        let now = now()
+        guard let since = mediaSince, progress.bytesSent >= since.bytes else {
+            mediaSince = (now, progress.bytesSent)
+            return nil
+        }
+        let elapsed = now.timeIntervalSince(since.at)
+        let sent = Double(progress.bytesSent - since.bytes)
+        guard elapsed >= Self.rateAfter, sent > 0 else { return nil }
+        return Double(progress.bytesTotal - min(progress.bytesTotal, progress.bytesSent)) / (sent / elapsed)
     }
 
     private final class Listener: RunListener, @unchecked Sendable {

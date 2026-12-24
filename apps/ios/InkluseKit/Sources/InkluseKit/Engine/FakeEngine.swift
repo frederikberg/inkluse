@@ -120,6 +120,13 @@
         private let lock = NSLock()
         /// A fixture walk steps the checks through this when it asks to.
         public let checkGate = CheckGate()
+        /// Looks for the sign-in's archives that fail as an unreachable server does, before they
+        /// answer again.
+        public var failArchiveLookups: Int {
+            get { lock.withLock { lookupsToFail } }
+            set { lock.withLock { lookupsToFail = newValue } }
+        }
+        private var lookupsToFail = 0
 
         public init(script: FakeScript, vaultDirectory: URL, now: @escaping @Sendable () -> Date = { Date() }) {
             self.script = script
@@ -174,6 +181,11 @@
 
         public func myArchives(vaultURL: String, tokens: any TokenProvider) throws -> [ArchiveSummary] {
             try authenticate(tokens)
+            let fails = lock.withLock {
+                defer { lookupsToFail = max(0, lookupsToFail - 1) }
+                return lookupsToFail > 0
+            }
+            if fails { throw EngineError.unavailable("The server could not be reached.") }
             return lock.withLock {
                 load().archives.values.filter(\.member).sorted { $0.createdAt < $1.createdAt }
                     .map { ArchiveSummary(anchor: $0.anchor, role: "admin", createdAt: $0.createdAt) }
@@ -539,6 +551,9 @@
             var imports = 0
             var phoneClock: Date?
             var sourceClock: Date?
+            /// When the first import began: the clocks count from it until a run closes, as the
+            /// library takes it.
+            var firstRunAt: Date?
             var lastResult: RunResult?
             var reason: RunReason?
             var mediaWaitingBytes: UInt64 = 0
@@ -629,6 +644,12 @@
                     return finish(&state, .failed, .signedOut)
                 }
                 guard stage == .complete else { return finish(&state, .waiting, .signalStillWriting) }
+                // As the library notes an import under way: an app ended before the run closes
+                // finds it stopped.
+                state.firstRunAt = state.firstRunAt ?? engine.currentTime
+                state.lastResult = .cancelled
+                state.reason = nil
+                save(state)
                 let firstImport = state.imports == 0
                 state.imports += 1
                 if script.ending == .revoked, engine.deviceIsRevoked(keys.deviceSecret, revokeFirst: firstImport) {
@@ -736,9 +757,10 @@
                     mediaBytes: state.mediaWaitingBytes, forSignal: false),
                 breaker: state.breaker ? .init(known: Self.messages, changed: Self.breakerChanged) : nil,
                 notify: .init(
-                    sourceStaleAt: state.sourceClock?.addingTimeInterval(Self.alarmAge),
+                    sourceStaleAt: (state.sourceClock ?? state.firstRunAt)?.addingTimeInterval(Self.alarmAge),
                     sourceStale: behind ? .importBehind : .noNewBackup,
-                    notRunningAt: state.phoneClock?.addingTimeInterval(Self.alarmAge), needsYou: Self.needsYou(state),
+                    notRunningAt: (state.phoneClock ?? state.firstRunAt)?.addingTimeInterval(Self.alarmAge),
+                    needsYou: Self.needsYou(state),
                     needsYouAt: state.needsYouAt, repeatEvery: Self.repeatEvery,
                     setupReminderAfter: Self.setupReminderAfter),
                 framesLeftOut: state.framesLeftOut, diagnostic: state.diagnostic,

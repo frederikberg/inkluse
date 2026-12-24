@@ -100,6 +100,13 @@ final class AppFolders {
         return true
     }
 
+    /// The chosen folder's name, `nil` while the app reads its own Documents folder.
+    var otherFolderName: String? { otherFolder?.lastPathComponent }
+
+    /// Said when a folder chosen elsewhere cannot be opened.
+    static let notOpened =
+        "Inkluse could not open that folder. Choose it again, or use On My iPhone → Inkluse in Signal."
+
     func useOwnFolder() {
         otherFolder?.stopAccessingSecurityScopedResource()
         otherFolder = nil

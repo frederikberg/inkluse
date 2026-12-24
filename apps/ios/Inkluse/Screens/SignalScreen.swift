@@ -10,11 +10,15 @@ struct SignalScreen: View {
     let environment: AppEnvironment
     @State private var hasKey: Bool
     @State private var showingFolderPicker = false
+    /// The folder chosen outside Inkluse, by its name, `nil` while Inkluse reads its own.
+    @State private var otherFolder: String?
+    @State private var folderMessage: String?
     private var signal: SignalStep { environment.signalStep }
 
     init(environment: AppEnvironment) {
         self.environment = environment
         _hasKey = State(initialValue: environment.setup.hasSignalKey)
+        _otherFolder = State(initialValue: environment.folders.otherFolderName)
     }
 
     var body: some View {
@@ -37,8 +41,7 @@ struct SignalScreen: View {
                 }
                 MessageLine(text: environment.setup.message)
                 if hasKey { NotificationsOffLine(environment: environment) }
-                Button("Signal's backup is in another folder") { showingFolderPicker = true }
-                    .font(.footnote)
+                folderChoice
             }
         }
         .task(id: "\(hasKey)-\(signal.attempt)") {
@@ -46,8 +49,37 @@ struct SignalScreen: View {
             await signal.watch()
         }
         .fileImporter(isPresented: $showingFolderPicker, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result { _ = environment.folders.useOtherFolder(url) }
+            guard case .success(let url) = result else { return }
+            if environment.folders.useOtherFolder(url) {
+                otherFolder = environment.folders.otherFolderName
+                folderMessage = nil
+                signal.again()
+            } else {
+                folderMessage = AppFolders.notOpened
+            }
         }
+    }
+
+    /// Where Inkluse reads Signal's backup, and the way to the other place.
+    @ViewBuilder private var folderChoice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let otherFolder {
+                Text("Reading Signal's backup from \(otherFolder).")
+                    .accessibilityIdentifier("other-folder")
+                Button("Use On My iPhone → Inkluse instead") {
+                    environment.folders.useOwnFolder()
+                    self.otherFolder = nil
+                    signal.again()
+                }
+                .accessibilityIdentifier("own-folder")
+                Button("Choose another folder") { showingFolderPicker = true }
+            } else {
+                Button("Signal's backup is in another folder") { showingFolderPicker = true }
+                    .accessibilityIdentifier("choose-other-folder")
+            }
+            MessageLine(text: folderMessage)
+        }
+        .font(.footnote)
     }
 
     private func recoveryKeyField(prompt: String) -> some View {
@@ -74,7 +106,15 @@ struct SignalScreen: View {
                 "Signal shows its recovery key and asks for it again: copy it, save it in your password manager, enter it in Signal. Already using Signal's backups? The key is under Settings → Backups → View recovery key."
             )
             step(4, "Tap Back Up Now and stay in Signal until it says the backup is done.")
-            if hasKey { step(5, "Come back here. Signal's recovery key is in place.") }
+            if hasKey {
+                step(5, "Come back here.")
+                if !signal.recoveryKeyFailed {
+                    Text("Signal's recovery key is stored. It is checked once Signal's backup is complete.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("recovery-key-stored")
+                }
+            }
         }
     }
 
@@ -188,9 +228,11 @@ private struct FirstLookView: View {
             .controlSize(.large)
             .accessibilityIdentifier("start-import")
             NotificationsOffLine(environment: environment)
-            Text("Put the phone on the charger with Inkluse open; the screen stays on. It may take hours.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            Text(
+                "Put the phone on the charger with Inkluse open; the screen stays on. It may take hours. Do not swipe Inkluse away meanwhile."
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
     }
 }

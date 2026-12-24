@@ -130,7 +130,9 @@ public enum PhoneState: String, Sendable, Equatable, CaseIterable {
             "Signal is still writing its backup. Keep Signal open until it says the backup is done; Inkluse archives the rest tonight, or now with Archive now."
         case .meteredNetwork:
             "Media waits for Wi-Fi. It goes up tonight on Wi-Fi and power, or now with Continue import once the phone is on Wi-Fi. To use mobile data, turn on Send media on mobile data."
-        case .cancelled, .budgetSpent:
+        case .cancelled:
+            "The import stopped before it was done. A first import needs Inkluse open: put the phone on the charger, open Inkluse and tap Continue import; it goes on while the screen is on. Later imports run at night."
+        case .budgetSpent:
             "The import stopped before it was done. It continues tonight, or now with Continue import."
         case .budgetTooShort:
             "The nightly runs end before they get any further. Put the phone on the charger, open Inkluse and tap Continue import; it goes on while the screen is on."

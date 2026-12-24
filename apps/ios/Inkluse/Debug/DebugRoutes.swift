@@ -197,7 +197,7 @@
             return [
                 "fixture": .text(env.fixture?.name), "library": .bool(env.libraryToken != nil),
                 "secretBackend": .string(env.secretBackend), "buildDate": .date(BuildInfo.buildDate),
-                "step": .string(String(describing: setup.step)), "archivePhase": .string(phaseName(setup.archivePhase)),
+                "step": .string(String(describing: setup.step)), "archivePhase": .string(phaseName(setup)),
                 "busy": .bool(setup.busy), "message": .text(setup.message),
                 "inviteCode": .bool(!setup.inviteCode.isEmpty),
                 "deviceId": .text(setup.deviceId), "interimKeyAnchor": interimAnchor, "interimKeyText": interimText,
@@ -230,6 +230,7 @@
                 "stoppedOnFailure": .bool(signal.stoppedOnFailure),
                 "offersAnotherRecoveryKey": .bool(signal.offersAnotherRecoveryKey),
                 "diagnostic": .bool(signal.diagnostic != nil),
+                "recoveryKeyFailed": .bool(signal.recoveryKeyFailed),
                 "firstLookRoom": firstLookRoom(signal.line),
             ]
         }
@@ -240,14 +241,15 @@
             return ["text": .string(room.text), "short": .bool(room.short)]
         }
 
-        private static func phaseName(_ phase: SetupModel.ArchivePhase) -> String {
-            switch phase {
+        private static func phaseName(_ setup: SetupModel) -> String {
+            switch setup.archivePhase {
             case .loading: "loading"
             case .choose(let found): "choose:\(found.count)"
+            case .lookupFailed: "lookupFailed"
             case .confirmAnother: "confirmAnother"
             case .newKey: "newKey"
             case .pasteKey: "pasteKey"
-            case .devices(let state): "devices:\(state.summaryLine)"
+            case .devices(let state): "devices:\(setup.reviewHeadline(state))"
             }
         }
 
@@ -343,6 +345,7 @@
                 if anchor == nil, case .choose(let found) = setup.archivePhase { anchor = found.first?.anchor }
                 await setup.chooseExisting(anchor: anchor)
             case "back": await setup.backToChoice()
+            case "retryArchives": await setup.retryLoadingArchives()
             case "answer":
                 guard let device = query["device"],
                     let answer = query["answer"].flatMap(SetupModel.DeviceAnswer.init(rawValue:))

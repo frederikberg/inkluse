@@ -53,6 +53,9 @@ public final class SetupModel {
         case loading
         /// What the sign-in belongs to: nothing, or archives whose key the person pastes.
         case choose(found: [ArchiveSummary])
+        /// Looking for the sign-in's archives failed (no network, a proxy): neither "none" nor a
+        /// way to create one, only Try again.
+        case lookupFailed
         /// One exists and the person asked for another: the second confirmation.
         case confirmAnother(existing: ArchiveSummary)
         /// A new archive key, shown with Copy, waiting for it to be pasted back.
@@ -213,7 +216,10 @@ public final class SetupModel {
 
     public func signIn() async {
         guard let url = VaultAddress.normalize(addressText) else {
-            message = "Type the server's address, such as inkluse.example.org."
+            message =
+                VaultAddress.isPlainHTTP(addressText)
+                ? "The address has to start with https://."
+                : "Type the server's address, such as inkluse.example.org."
             return
         }
         busy = true
@@ -251,12 +257,16 @@ public final class SetupModel {
                 found: found.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) })
         } catch {
             message = UserMessage.of(error)
-            archivePhase = .choose(found: [])
+            archivePhase = .lookupFailed
             if case EngineError.signedOut = error { await signedOut() }
         }
     }
 
-    public func retryLoadingArchives() async { await loadArchives() }
+    /// Try again, after looking for the sign-in's archives failed.
+    public func retryLoadingArchives() async {
+        message = nil
+        await loadArchives()
+    }
 
     /// "Create a new archive". When one already exists this asks once more first.
     public func chooseCreate() async {
@@ -281,11 +291,15 @@ public final class SetupModel {
         message = nil
     }
 
-    /// Back from a key screen to the choice. A new key not yet pasted back is dropped with it.
+    /// Back from a key screen to the choice. A new key shown on screen stays until an archive
+    /// exists, so a later Create shows the same key the person may have saved already; Back from
+    /// the screen that takes an existing archive's key drops whatever is held.
     public func backToChoice() async {
-        guard env.secrets.write(nil, for: .interimArchiveKey) else {
-            message = "The archive key could not be removed from this phone. Try Back again."
-            return
+        if progress.choice != .create {
+            guard env.secrets.write(nil, for: .interimArchiveKey) else {
+                message = "The archive key could not be removed from this phone. Try Back again."
+                return
+            }
         }
         progress.choice = nil
         progress.expectedAnchor = nil
@@ -438,6 +452,17 @@ public final class SetupModel {
     /// device this phone used before it was reinstalled is answered already and not asked.
     public func otherDevices(in state: ArchiveState) -> [ArchiveDevice] {
         state.devices.filter { $0.id != deviceId && $0.id != progress.previousDeviceId && $0.watched }
+    }
+
+    /// What the review before signing leads with: the other devices it asks about, or that the
+    /// archive is new.
+    public func reviewHeadline(_ state: ArchiveState) -> String {
+        guard state.exists else { return "A new archive will be created." }
+        switch otherDevices(in: state).count {
+        case 0: return "This archive has no other device in use"
+        case 1: return "This archive has 1 other device"
+        case let count: return "This archive has \(count) other devices"
+        }
     }
 
     public func canEnrol(_ state: ArchiveState) -> Bool {
@@ -638,11 +663,10 @@ public final class SetupModel {
 }
 
 extension ArchiveState {
-    /// "device list version 7, key generation 2, 2 devices", what enrolment builds on.
+    /// "This archive has 2 devices.", above the list under Keys.
     public var summaryLine: String {
         guard exists else { return "A new archive will be created." }
         let count = devices.count
-        return
-            "device list version \(directoryVersion), key generation \(generation), \(count) device\(count == 1 ? "" : "s")"
+        return "This archive has \(count) device\(count == 1 ? "" : "s")."
     }
 }
