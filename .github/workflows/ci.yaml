@@ -3,9 +3,6 @@ name: CI
 on:
   pull_request:
     branches: [main]
-  # Until main is protected and only takes tested pull requests, a push is its only run.
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -239,7 +236,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # Built, never pushed: publishing is image.yaml's, on main and tags.
+      # Built, never pushed: publishing is release.yaml's, on a tag.
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -503,12 +500,11 @@ jobs:
     if: ${{ needs.detect.outputs.android == 'true' }}
     uses: ./.github/workflows/android-e2e.yaml
 
-  # The iPhone app built and walked on a simulator, and the phone library's Swift tests on one:
-  # pull requests only, a push to main asks the same question again.
+  # The iPhone app built and walked on a simulator, and the phone library's Swift tests on one.
   iphone:
     name: iPhone app on the simulator
     needs: detect
-    if: ${{ github.event_name == 'pull_request' && needs.detect.outputs.iphone == 'true' }}
+    if: ${{ needs.detect.outputs.iphone == 'true' }}
     uses: ./.github/workflows/mac.yaml
     with:
       run_app: true
@@ -516,7 +512,7 @@ jobs:
   phone-library-mac:
     name: Phone library on a Mac
     needs: detect
-    if: ${{ github.event_name == 'pull_request' && needs.detect.outputs.phone-library-mac == 'true' }}
+    if: ${{ needs.detect.outputs.phone-library-mac == 'true' }}
     uses: ./.github/workflows/mobile-mac.yaml
 
   checks:
