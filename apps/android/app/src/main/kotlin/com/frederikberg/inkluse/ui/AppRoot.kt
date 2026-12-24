@@ -96,7 +96,9 @@ fun AppRoot(
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
-        if (signedIn && needed && setupView.step != SetupStep.DONE) {
+        // Once: a person who said no is not asked again at the next launch (the import screen says it).
+        if (signedIn && needed && setupView.step != SetupStep.DONE && !graph.preferences.notificationsAsked) {
+            graph.preferences.notificationsAsked = true
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -111,6 +113,13 @@ fun AppRoot(
             onOpenSource = { platform.openBrowser(Releases.SOURCE) },
             onBack = { aboutOpen = false },
         )
+        return
+    }
+
+    var helpOpen by rememberSaveable { mutableStateOf(false) }
+    if (helpOpen) {
+        BackHandler { helpOpen = false }
+        HelpScreen(onAbout = { aboutOpen = true }, onBack = { helpOpen = false })
         return
     }
 
@@ -158,7 +167,10 @@ fun AppRoot(
                             }
                         }
                     },
-                    onCopy = { clipboard.copySecret(SecretClipboard.ARCHIVE_KEY_LABEL, it) },
+                    onCopy = {
+                        clipboard.copySecret(SecretClipboard.ARCHIVE_KEY_LABEL, it)
+                        graph.setup.dismissError()
+                    },
                     onPasteBack = { scope.launch { pasteBack(graph, clipboard) } },
                     onBack = { scope.launch { graph.setup.backToArchives() } },
                     onAnswer = graph.setup::answer,
@@ -219,6 +231,7 @@ fun AppRoot(
                     },
                     onMobileData = { graph.preferences.mobileData = it },
                     onKeys = { keysOpen = true },
+                    onHelp = { helpOpen = true },
                 ),
             )
         }
@@ -282,6 +295,7 @@ private fun SignalRoute(
     pasted: ((String) -> Unit) -> String?,
 ) {
     val run by graph.runs.state.collectAsState()
+    val facts by graph.phone.collectAsState()
     val words = remember { graph.words() }
     val ready = view.folderChosen && view.recoveryKeyStored
     // The check runs while this screen shows and Signal is not done; it stops at the first look or at a
@@ -316,6 +330,7 @@ private fun SignalRoute(
             onCheckAgain = { checkAgain++ },
             onSkipDisappearing = graph.setup::skipDisappearing,
         ),
+        settingsOpenNext = facts.mayBePaused,
     )
 }
 
@@ -374,7 +389,11 @@ private fun KeysRoute(
                     }
                 }
             },
-            onCopy = { clipboard.copySecret(SecretClipboard.READ_KEY_LABEL, it) },
+            onCopy = {
+                clipboard.copySecret(SecretClipboard.READ_KEY_LABEL, it)
+                graph.keys.dismissError()
+                graph.setup.dismissError()
+            },
             onHide = { revealed = null },
             onAct = { act ->
                 pasted(graph.keys::showError)?.let { text ->

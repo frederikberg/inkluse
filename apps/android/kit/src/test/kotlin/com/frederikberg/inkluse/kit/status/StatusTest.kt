@@ -7,6 +7,8 @@ import com.frederikberg.inkluse.kit.engine.ClockLevel
 import com.frederikberg.inkluse.kit.engine.FakeScript
 import com.frederikberg.inkluse.kit.engine.LocalStatus
 import com.frederikberg.inkluse.kit.engine.NotifyTimes
+import com.frederikberg.inkluse.kit.engine.RunMode
+import com.frederikberg.inkluse.kit.engine.RunOutcome
 import com.frederikberg.inkluse.kit.engine.RunReason
 import com.frederikberg.inkluse.kit.engine.RunResult
 import com.frederikberg.inkluse.kit.engine.SourceStale
@@ -327,6 +329,44 @@ class StatusTest {
             now - day + repeat,
             Notices.plan(status, now, words, PhoneFacts(mayBePaused = true), given).single().atMs,
         )
+    }
+
+    @Test
+    fun `a notification planned for later names the day by its date`() {
+        val later = status.copy(phoneClockMs = now, notify = status.notify.copy(notRunningAtMs = now + 3 * day))
+        val notice = Notices.plan(later, now, words).single { it.kind == NoticeKind.NOT_RUNNING }
+        assertFalse(notice.text, notice.text.contains("today"))
+        assertTrue(notice.text, notice.text.contains(words.date(now)))
+    }
+
+    @Test
+    fun `a recovery key that does not open the backup offers no diagnostic to share`() {
+        fun live(reason: RunReason) =
+            LiveLine.of(
+                RunState.Finished(
+                    RunMode.Check,
+                    RunOutcome(RunResult.FAILED, reason, null, "inkluse-diagnostic-1"),
+                    now,
+                ),
+                words,
+            ) as LiveLine.Failed
+        assertNull(live(RunReason.WRONG_SIGNAL_KEY).diagnostic)
+        assertNotNull(live(RunReason.UNREADABLE_BACKUP).diagnostic)
+    }
+
+    @Test
+    fun `the last run tells a stopped run from one that ran out of time and from a failed one`() {
+        fun lastRun(
+            result: RunResult,
+            reason: RunReason?,
+        ) = StatusLines.of(status.copy(lastResult = result, reason = reason), null, words).lastRun
+        val ended =
+            setOf(
+                lastRun(RunResult.UNFINISHED, RunReason.CANCELLED),
+                lastRun(RunResult.UNFINISHED, RunReason.BUDGET_SPENT),
+                lastRun(RunResult.FAILED, RunReason.VAULT_UNREACHABLE),
+            )
+        assertEquals(3, ended.size)
     }
 
     @Test

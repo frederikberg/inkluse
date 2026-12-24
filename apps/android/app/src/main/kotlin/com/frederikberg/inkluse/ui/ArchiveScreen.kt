@@ -3,8 +3,10 @@ package com.frederikberg.inkluse.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.frederikberg.inkluse.kit.engine.DeviceInfo
 import com.frederikberg.inkluse.kit.setup.DeviceAnswer
 import com.frederikberg.inkluse.kit.setup.Review
+import com.frederikberg.inkluse.kit.setup.Setup
 import com.frederikberg.inkluse.kit.setup.SetupStep
 import com.frederikberg.inkluse.kit.setup.SetupView
 import com.frederikberg.inkluse.kit.status.Words
@@ -46,6 +50,7 @@ object ArchiveTags {
     const val ENROL = "archive-enrol"
     const val RETRY = "archive-retry"
     const val INVITE = "archive-invite"
+    const val SLOW = "archive-slow"
 
     fun answer(
         device: String,
@@ -79,7 +84,7 @@ fun ArchiveScreen(
         if (view.step == SetupStep.REVIEW && review != null) {
             {
                 PrimaryButton(
-                    "Add this phone",
+                    if (review.archive.exists) "Add this phone" else "Create the archive",
                     ArchiveTags.ENROL,
                     enabled = review.complete && !view.busy,
                     onClick = callbacks.onEnrol,
@@ -96,8 +101,32 @@ fun ArchiveScreen(
             else -> Choice(view, words, callbacks)
         }
         ErrorLine(view.error)
-        if (view.busy) CircularProgressIndicator()
+        if (view.busy) {
+            val slow = slowStep(view)
+            if (slow == null) {
+                CircularProgressIndicator()
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        slow,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag(ArchiveTags.SLOW),
+                    )
+                }
+            }
+        }
     }
+}
+
+/** What to say beside the spinner while the review is signed: that step takes the longest of setup. */
+private fun slowStep(view: SetupView): String? {
+    val review = view.review ?: return null
+    if (view.step != SetupStep.REVIEW) return null
+    return if (review.archive.exists) Setup.ADDING_PHONE else Setup.CREATING_ARCHIVE
 }
 
 @Composable
@@ -226,14 +255,15 @@ private fun ReviewPart(
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.testTag(ArchiveTags.REVIEW_LINE),
     )
-    // A new archive is created at *Add this phone*: a refused invite code is corrected here.
-    if (!review.archive.exists) InviteField(view, callbacks.onInvite)
+    // A new archive is created at *Create the archive*: the invite code typed at the choice is used, and
+    // the field comes back here only when the server refused it.
+    if (!review.archive.exists && view.inviteRefused) InviteField(view, callbacks.onInvite)
     if (review.others.isNotEmpty()) {
         Text("Is each of these devices still in use?", style = MaterialTheme.typography.titleMedium)
     }
     for ((device, answer) in review.others) OtherDevice(device, answer, words, callbacks.onAnswer)
     if (!review.complete) {
-        Text("Answer for each device to add this phone.", style = MaterialTheme.typography.bodyMedium)
+        Text("Answer for each device to continue.", style = MaterialTheme.typography.bodyMedium)
     }
     TextButton(onClick = callbacks.onBack, modifier = Modifier.testTag(ArchiveTags.BACK)) { Text("Back") }
 }
@@ -259,7 +289,7 @@ private fun InviteField(
         label = { Text("Invite code") },
         supportingText = {
             Text(
-                "From the server's operator, if this is not your own server. Leave it empty otherwise.",
+                "Not the server's operator? Type the invite code the operator gave you.",
             )
         },
         singleLine = true,
@@ -269,15 +299,14 @@ private fun InviteField(
     )
 }
 
-/** "device list version 7, key generation 2, 2 devices", or that a new archive will be made. */
+/** "This archive has 2 other devices", or that a new archive will be made. */
 fun reviewLine(review: Review): String =
     if (review.archive.exists) {
-        "Device list version ${review.archive.directoryVersion}, key generation ${review.archive.generation}, " +
-            Words.plural(
-                review.archive.devices.size
-                    .toLong(),
-                "device",
-            ) + "."
+        if (review.others.isEmpty()) {
+            "This archive has no other devices."
+        } else {
+            "This archive has " + Words.plural(review.others.size.toLong(), "other device") + "."
+        }
     } else {
         "A new archive will be created on the server, with this phone as its first device."
     }
@@ -293,11 +322,7 @@ private fun OtherDevice(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val last = device.lastCheckpointAtMs?.let { "last archived ${words.ago(it)}" } ?: "never archived"
             val name = device.software ?: "Device ${device.id.take(8)}"
-            val records =
-                device.recordsAfterLastSeal
-                    ?.let { ", ${Words.plural(it, "record")} since its last full signature" }
-                    .orEmpty()
-            Text("$name, $last$records", style = MaterialTheme.typography.bodyMedium)
+            Text("$name, $last", style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((choice, label) in ANSWERS) {
                     FilterChip(

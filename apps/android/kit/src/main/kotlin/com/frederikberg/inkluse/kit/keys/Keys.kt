@@ -41,6 +41,8 @@ data class KeysView(
     val done: String? = null,
     /** The device list, while [OwnerAct.DEVICES] is open. */
     val devices: ArchiveState? = null,
+    /** The act in progress, while [busy] is for one. */
+    val acting: OwnerAct? = null,
 )
 
 /**
@@ -81,7 +83,7 @@ class Keys(
     suspend fun act(
         act: OwnerAct,
         archiveKey: String,
-    ) = work {
+    ) = work(act) {
         if (waitsForRun(act)) {
             _view.update { it.copy(error = NEW_KEY_WAITS) }
             return@work
@@ -155,6 +157,8 @@ class Keys(
     /** Shows a sentence the screen found to say, such as an empty clipboard. */
     fun showError(message: String) = _view.update { it.copy(error = message, done = null) }
 
+    fun dismissError() = _view.update { it.copy(error = null) }
+
     private fun belongsHere(key: String): Boolean {
         val anchor =
             try {
@@ -177,8 +181,11 @@ class Keys(
 
     private fun vault(): String = vaultUrl() ?: throw EngineException(EngineErrorKind.SIGNED_OUT, "Signed out.")
 
-    private suspend fun work(block: suspend () -> Unit) {
-        _view.update { it.copy(busy = true, error = null, done = null) }
+    private suspend fun work(
+        acting: OwnerAct? = null,
+        block: suspend () -> Unit,
+    ) {
+        _view.update { it.copy(busy = true, error = null, done = null, acting = acting) }
         try {
             withContext(io) { block() }
         } catch (e: CancellationException) {
@@ -190,11 +197,14 @@ class Keys(
         } catch (e: SetupRecordException) {
             _view.update { it.copy(error = STORE_FAILED) }
         } finally {
-            _view.update { it.copy(busy = false) }
+            _view.update { it.copy(busy = false, acting = null) }
         }
     }
 
     companion object {
         const val NEW_KEY_WAITS = "An import is running. This is offered again once it has finished."
+
+        /** Said beside the spinner while the new read key is made: signing it is the slow step. */
+        const val MAKING_NEW_KEY = "Making a new read key. This takes a moment…"
     }
 }

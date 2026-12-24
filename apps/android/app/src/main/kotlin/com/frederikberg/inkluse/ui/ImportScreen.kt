@@ -5,17 +5,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.frederikberg.inkluse.kit.engine.RunMode
-import com.frederikberg.inkluse.kit.engine.RunPhase
+import com.frederikberg.inkluse.kit.run.ProgressLines
 import com.frederikberg.inkluse.kit.run.RunState
 import com.frederikberg.inkluse.kit.run.SchedulePolicy
 import com.frederikberg.inkluse.kit.status.PhoneStates
 import com.frederikberg.inkluse.kit.status.StatusAction
 import com.frederikberg.inkluse.kit.status.StatusView
-import com.frederikberg.inkluse.kit.status.Words
 
 object ImportTags {
     const val SCREEN = "import"
@@ -30,6 +30,10 @@ object ImportTags {
     const val NOTE = "import-note"
     const val MOBILE_DATA = "import-mobile-data"
     const val KEYS = "import-keys"
+    const val HELP = "import-help"
+    const val PHASE = "import-phase"
+    const val SENT = "import-sent"
+    const val TIME_LEFT = "import-time-left"
 
     fun action(action: StatusAction) = "import-action-${action.name.lowercase()}"
 
@@ -40,6 +44,7 @@ class ImportCallbacks(
     val onAction: (StatusAction) -> Unit,
     val onMobileData: (Boolean) -> Unit,
     val onKeys: () -> Unit,
+    val onHelp: () -> Unit = {},
 )
 
 /**
@@ -102,6 +107,7 @@ fun ImportScreen(
         HorizontalDivider()
         SwitchRow("Send media on mobile data", mobileData, ImportTags.MOBILE_DATA, callbacks.onMobileData)
         SecondaryButton("Keys", ImportTags.KEYS, onClick = callbacks.onKeys)
+        TextButton(onClick = callbacks.onHelp, modifier = Modifier.testTag(ImportTags.HELP)) { Text(HELP_LABEL) }
     }
 }
 
@@ -111,6 +117,11 @@ private fun Progress(run: RunState.Running) {
         "Archiving your Signal history. Keep Inkluse open on the charger; the screen stays on. It may take hours.",
         style = MaterialTheme.typography.bodyLarge,
     )
+    Text(
+        ProgressLines.phase(run.phase),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.testTag(ImportTags.PHASE),
+    )
     if (run.total > 0) {
         LinearProgressIndicator(
             progress = { run.done.toFloat() / run.total },
@@ -119,23 +130,12 @@ private fun Progress(run: RunState.Running) {
     } else {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag(ImportTags.PROGRESS))
     }
-    Text(phaseWord(run.phase), style = MaterialTheme.typography.bodyMedium)
-    if (run.bytesTotal > 0) {
-        Text(
-            "${Words.bytes(run.bytesSent)} of ${Words.bytes(run.bytesTotal)} sent",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+    ProgressLines.sent(run)?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(ImportTags.SENT))
+    }
+    ProgressLines.timeLeft(run, System.currentTimeMillis())?.let {
+        Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(ImportTags.TIME_LEFT))
     }
 }
-
-private fun phaseWord(phase: RunPhase): String =
-    when (phase) {
-        RunPhase.RESUME -> "Finishing what the last run left"
-        RunPhase.LEARN -> "Reading what the server already has"
-        RunPhase.PICK, RunPhase.AUTHENTICATE, RunPhase.SCAN -> "Reading Signal's backup"
-        RunPhase.TEXT -> "Sending messages"
-        RunPhase.MEDIA -> "Sending media"
-        RunPhase.CLOSE -> "Signing what was sent"
-    }
 
 private fun label(action: StatusAction): String = PhoneStates.table.label(action)

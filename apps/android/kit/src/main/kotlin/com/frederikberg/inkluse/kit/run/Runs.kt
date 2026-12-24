@@ -34,6 +34,9 @@ sealed interface RunState {
         val total: Long,
         val bytesSent: Long,
         val bytesTotal: Long,
+        /** When the media phase began and what had been sent by then; null before it. */
+        val mediaStartedAtMs: Long? = null,
+        val mediaStartBytes: Long = 0,
     ) : RunState
 
     data class Finished(
@@ -193,13 +196,25 @@ class Runs(
         var current = mode
         while (true) {
             val watch = MediaWatch(current)
+            var mediaStart: Pair<Long, Long>? = null
             val outcome =
                 importer.run(
                     keys,
                     source,
                     tokens,
                     { phase, done, total, sent, bytesTotal ->
-                        _state.value = RunState.Running(mode, phase, done, total, sent, bytesTotal)
+                        if (phase == RunPhase.MEDIA && mediaStart == null) mediaStart = clock() to sent
+                        _state.value =
+                            RunState.Running(
+                                mode,
+                                phase,
+                                done,
+                                total,
+                                sent,
+                                bytesTotal,
+                                mediaStart?.first,
+                                mediaStart?.second ?: 0,
+                            )
                         watch.look()
                     },
                     current,

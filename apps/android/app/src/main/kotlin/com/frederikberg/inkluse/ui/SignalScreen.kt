@@ -1,6 +1,7 @@
 package com.frederikberg.inkluse.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,9 @@ object SignalTags {
     const val SHARE_DIAGNOSTIC = "signal-share-diagnostic"
     const val CHECK_AGAIN = "signal-check-again"
     const val SKIP_DISAPPEARING = "signal-skip-disappearing"
+    const val SETTINGS_NEXT = "signal-settings-next"
+    const val RECOVERY_KEY_STORED = "signal-recovery-key-stored"
+    const val FIRST_LOOK_HEAD = "signal-first-look-head"
 }
 
 class SignalCallbacks(
@@ -50,19 +54,33 @@ fun SignalScreen(
     view: SetupView,
     live: LiveLine,
     callbacks: SignalCallbacks,
+    /** Android may pause this app: *Start import* then opens its settings page, which the screen says first. */
+    settingsOpenNext: Boolean = false,
 ) {
     val bottom: (@Composable () -> Unit)? =
         if (view.folderChosen && view.recoveryKeyStored && live is LiveLine.FirstLook) {
-            { PrimaryButton("Start import", SignalTags.START_IMPORT, onClick = callbacks.onStartImport) }
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (settingsOpenNext) {
+                        Text(
+                            SETTINGS_NEXT,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag(SignalTags.SETTINGS_NEXT),
+                        )
+                    }
+                    PrimaryButton("Start import", SignalTags.START_IMPORT, onClick = callbacks.onStartImport)
+                }
+            }
         } else {
             null
         }
-    // A failed check is said at the end of the steps; on a small display that is below the fold, so
-    // the screen scrolls to it, and to the paste button above it.
+    // A failed check or the first look is said at the end of the steps; on a small display that is below
+    // the fold, so the screen scrolls to it.
     val scroll = rememberScrollState()
-    val failed = live is LiveLine.Failed && view.folderChosen && view.recoveryKeyStored
-    LaunchedEffect(failed) {
-        if (failed) snapshotFlow { scroll.maxValue }.collect { scroll.animateScrollTo(it) }
+    val ready = view.folderChosen && view.recoveryKeyStored
+    val scrollToEnd = ready && (live is LiveLine.Failed || live is LiveLine.FirstLook)
+    LaunchedEffect(scrollToEnd) {
+        if (scrollToEnd) snapshotFlow { scroll.maxValue }.collect { scroll.animateScrollTo(it) }
     }
     ScreenFrame("Signal", SignalTags.SCREEN, bottom, scroll) {
         STEPS.forEachIndexed { index, step ->
@@ -78,7 +96,12 @@ fun SignalScreen(
             PrimaryButton("Choose the same folder here", SignalTags.CHOOSE_FOLDER, onClick = callbacks.onChooseFolder)
         }
         if (view.recoveryKeyStored) {
-            Text("Signal's recovery key is stored.", style = MaterialTheme.typography.bodyMedium)
+            // Said only while it is true: a check that failed has not accepted the key.
+            when (live) {
+                is LiveLine.Waiting -> StoredKey(KEY_STORED_UNCHECKED)
+                is LiveLine.FirstLook -> StoredKey(KEY_STORED)
+                is LiveLine.Failed -> Unit
+            }
             if (live !is LiveLine.FirstLook) {
                 SecondaryButton(
                     "Paste Signal's recovery key again",
@@ -117,6 +140,11 @@ private fun Live(
                 Text(live.text, style = MaterialTheme.typography.bodyLarge)
             }
         is LiveLine.FirstLook -> {
+            Text(
+                "Here is what Signal's backup holds. Nothing has been uploaded yet.",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.testTag(SignalTags.FIRST_LOOK_HEAD),
+            )
             for (line in live.lines) {
                 Text(line, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag(SignalTags.LIVE))
             }
@@ -132,6 +160,10 @@ private fun Live(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            Text(
+                "Put the phone on the charger with Inkluse open; the screen stays on. It may take hours.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         is LiveLine.Failed -> {
             ErrorLine(live.text)
@@ -146,6 +178,18 @@ private fun Live(
         }
     }
 }
+
+@Composable
+private fun StoredKey(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(SignalTags.RECOVERY_KEY_STORED))
+}
+
+private const val KEY_STORED = "Signal's recovery key is stored."
+private const val KEY_STORED_UNCHECKED = "$KEY_STORED It is checked once Signal's backup is complete."
+
+/** Said under *Start import* while it opens Android's settings page of this app. */
+const val SETTINGS_NEXT =
+    "Android's settings open next: turn off Pause app activity if unused, then come back to Inkluse."
 
 private val STEPS =
     listOf(

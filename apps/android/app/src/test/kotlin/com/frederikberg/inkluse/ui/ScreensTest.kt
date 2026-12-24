@@ -307,9 +307,11 @@ class ScreensTest {
                 SetupView(SetupStep.SIGNAL, folderChosen = true, recoveryKeyStored = true, skipDisappearing = skip),
                 LiveLine.FirstLook(StatusLines.firstLook(look, words), look.disappearingChats),
                 SignalCallbacks({}, {}, {}, {}, {}, onSkipDisappearing = { skip = it }),
+                settingsOpenNext = true,
             )
         }
         compose.onNodeWithTag(SignalTags.START_IMPORT).assertExists()
+        compose.onNodeWithTag(SignalTags.SETTINGS_NEXT).assertExists()
         compose.onNodeWithText("less than the 31.2 GB the attachments take", substring = true).assertExists()
         compose.onNodeWithTag(SignalTags.SKIP_DISAPPEARING).performScrollTo().performClick()
         assertTrue(skip)
@@ -365,6 +367,34 @@ class ScreensTest {
         assertEquals(1, retired.size)
         compose.onNodeWithTag(KeysTags.CONFIRM_REVOKE).performClick()
         assertEquals(other.id to OtherDeviceAction.REVOKE, retired.last())
+    }
+
+    @Test
+    fun `a new read key asks before anything is read or made`() {
+        val acts = mutableListOf<OwnerAct>()
+        compose.setContent {
+            KeysScreen(
+                KeysState(KeysView(), null, false, "me"),
+                words,
+                KeysCallbacks({}, {}, {}, { acts += it }, { _, _ -> }, {}, {}, {}),
+            )
+        }
+        compose.onNodeWithTag(KeysTags.act(OwnerAct.NEW_READ_KEY)).performClick()
+        assertTrue("one tap makes nothing", acts.isEmpty())
+        compose.onNodeWithText("Cancel").performClick()
+        assertTrue(acts.isEmpty())
+
+        compose.onNodeWithTag(KeysTags.act(OwnerAct.NEW_READ_KEY)).performClick()
+        compose.onNodeWithTag(KeysTags.CONFIRM_NEW_READ_KEY).performClick()
+        assertEquals(listOf(OwnerAct.NEW_READ_KEY), acts)
+    }
+
+    @Test
+    fun `a tap on the words of a switch moves the switch`() {
+        var on by mutableStateOf(false)
+        compose.setContent { SwitchRow("Send media on mobile data", on, "switch") { on = it } }
+        compose.onNodeWithText("Send media on mobile data").performClick()
+        assertTrue(on)
     }
 
     @Test

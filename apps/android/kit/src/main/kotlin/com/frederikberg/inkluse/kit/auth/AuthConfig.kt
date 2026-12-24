@@ -8,6 +8,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.net.UnknownServiceException
 
 /** What the app needs to sign in at a vault: the vault's `GET /api/auth/config` plus the app's own redirect. */
 data class AuthConfig(
@@ -50,16 +51,27 @@ class AuthConfigClient(
                     ).awaitRaw()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: UnknownServiceException) {
+                // Plain http: the platform or the client refuses it before any connection is made.
+                throw OidcError.Unavailable(
+                    if (base.startsWith("http://")) HTTPS_ONLY else "The server could not be reached.",
+                )
             } catch (e: IOException) {
                 throw OidcError.Unavailable("The server could not be reached.")
             }
-        if (response.code !in 200..299) throw OidcError.Unavailable("The server did not answer as an Inkluse server.")
+        if (response.code !in
+            200..299
+        ) {
+            throw OidcError.Unavailable("This address does not answer like an Inkluse server.")
+        }
         val wire =
             runCatching { json.decodeFromString<Wire>(response.body.decodeToString()) }
-                .getOrElse { throw OidcError.Unavailable("The server did not answer as an Inkluse server.") }
+                .getOrElse { throw OidcError.Unavailable("This address does not answer like an Inkluse server.") }
         return AuthConfig(wire.issuer, wire.clientId, wire.scopes, redirectUri, wire.signInDays?.takeIf { it > 0 })
     }
 }
+
+const val HTTPS_ONLY = "The address has to start with https://."
 
 /** The form a typed server address is kept and used in. */
 object VaultAddress {
