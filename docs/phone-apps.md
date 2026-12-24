@@ -20,6 +20,9 @@ are the words on the screen.
   into a folder on the phone; Signal's Secure Backups are stored at Signal and are not read.
 - An iPhone on iOS 26 or later, or an Android phone on Android 8 or later with a 64-bit processor
   (arm64-v8a). 32-bit Android phones cannot install the app.
+- Free space on the phone for Signal's own backup: about the size of the Signal history again,
+  since the backup is a second copy of all media on the phone. Without the room, Signal cannot
+  finish its backup and Inkluse keeps waiting for it.
 
 ## Getting the app
 
@@ -60,21 +63,24 @@ which may take hours.
    they are how Inkluse tells you that the archive stopped, and a setup left unfinished before
    *Start import* reminds you a day after its last step.
 3. *There is no archive for this sign-in yet.* Tap *Create a new archive*. The phone makes its
-   device key first, which takes a few seconds.
+   device key first, which takes a few seconds. If the server could not be asked, Inkluse says
+   *Inkluse could not look for this sign-in's archives.* with *Try again*.
 4. *This is your archive key.* Tap *Copy* and save the key as a new item in your password
    manager. Then copy it there, come back to Inkluse and tap *Paste* under *Paste it back from
    your password manager*. Inkluse refuses its own copy (*That is still the copy made on this
-   screen.*), so the key that passes is the one you saved. Leaving the app and coming back shows
-   the same key. Every *Paste* in Inkluse is iOS's own paste button, so iOS does not ask "Allow
-   Paste" there.
+   screen.*), so the key that passes is the one you saved. Leaving the app and coming back, or
+   *Back* and *Create a new archive* again, shows the same key. Every *Paste* in Inkluse is iOS's
+   own paste button, so iOS does not ask "Allow Paste" there.
 5. *A new archive will be created.* On a vault you do not run, type the code from its operator
-   into *Invite code*. Tap *Create the archive*.
+   into *Invite code*. Tap *Create the archive*; signing it takes a moment (*Creating the archive.
+   This takes a moment…*).
 6. The *Signal* screen lists four steps in Signal's own order. Do them in Signal:
    - *Settings → Backups → On-Device Backups*. If Signal warns that "Optimize Signal Storage" is
      on, the media Signal has offloaded from the phone will not be in the backup.
    - As folder choose *On My iPhone → Inkluse*. If Inkluse is not offered there, choose another
      folder under *On My iPhone*, then tap *Signal's backup is in another folder* in Inkluse and
-     choose the same one.
+     choose the same one. Inkluse then says where it reads from, with *Use On My iPhone → Inkluse
+     instead* to go back.
    - Signal shows its recovery key and asks for it again: copy it, save it in your password
      manager, enter it in Signal. If you already use Signal's backups, the key is under *Settings
      → Backups → View recovery key*.
@@ -82,6 +88,8 @@ which may take hours.
      Signal stops writing. This wait is Signal writing its own backup, before Inkluse does
      anything; for a long history with many photos and videos it can take a long time.
 7. Back in Inkluse, paste Signal's recovery key under *5. Paste Signal's recovery key here*.
+   Inkluse keeps it: *Signal's recovery key is stored. It is checked once Signal's backup is
+   complete.*
 8. Inkluse waits for the backup (*Waiting for Signal's first backup…*, *Signal is still writing
    its backup…*), then shows what it found: *Here is what Signal's backup holds. Nothing has been
    uploaded yet.* The counts, the span of time, how many attachments are not on the phone, and
@@ -94,16 +102,21 @@ which may take hours.
      key again*.
    - Any other failed check stops with *Check again* and, where there is one, *Share diagnostic*.
 9. Tap *Start import*. Put the phone on the charger with Inkluse open and leave it there; the
-   screen stays on by itself, so do not lock the phone. Locking it counts as leaving the app: iOS
-   may then let the import go on in the background and shows its progress; otherwise it stops
-   cleanly, and it continues the next time you open Inkluse or the next night. Do not swipe
-   Inkluse away in the app switcher: that ends the import, and only opening Inkluse again
-   continues it.
-10. For a computer: tap the key at the top right (*Keys*), *Show the read key* (after Face ID or
-    the passcode), *Copy*, and save the read key as a new item in your password manager. On the
-    computer, `inkluse` takes it from wherever its `read_key_from` setting names: the same
-    password manager's command-line tool there, or another key store you copy it into from the
-    password manager ([command-line.md](command-line.md#configure)).
+   screen stays on by itself, so do not lock the phone. The screen says the same: *Keep Inkluse
+   open with the screen on, ideally on the charger.* Locking it counts as leaving the app: iOS may
+   then let the import go on in the background and shows its progress; otherwise it stops
+   cleanly. Do not swipe Inkluse away in the app switcher: that ends the import. A first import
+   that stopped goes on when you open Inkluse again: it says *The import stopped before it was
+   done.* and continues at once. The nightly runs are short, and a first import of a long history
+   may get no further in them. The progress names its step (*Step 1 of 3*: reading Signal's backup,
+   then archiving messages, then media) and, once the media have gone up for a minute, the time
+   left at that speed.
+10. Once the first import has finished, the read key for a computer: tap the key at the top right
+    (*Keys*), *Show the read key* (after Face ID or the passcode), *Copy*, and save the read key as
+    a new item in your password manager, then come straight back to Inkluse. On the computer,
+    `inkluse` takes it from wherever its `read_key_from` setting names: the same password
+    manager's command-line tool there, or another key store you copy it into from the password
+    manager ([command-line.md](command-line.md#configure)).
 
 ## Setting up an Android phone
 
@@ -117,7 +130,7 @@ The steps are the same as on the iPhone, with these differences:
   for this sign-in yet.*, before *Create a new archive*. The field is shown again before the archive
   is created, so a code the server refused can be corrected there.
 - After *Create a new archive* and *Copy*, copy the key in your password manager and tap *Paste it
-  back*; the archive is created with *Add this phone*. Android hides the archive key from
+  back*; the archive is created with *Create the archive*. Android hides the archive key from
   screenshots.
 - In Signal, choose any folder for its backups; then tap *Choose the same folder here* in Inkluse
   and pick that folder.
@@ -233,7 +246,8 @@ except a changed Signal recovery key:
   archive, everything it wrote stays valid, and it is no longer watched. *Lost or stolen* revokes
   it and starts a new key generation, so every computer needs the new read key afterwards. Both
   ask before they sign.
-- *Archive was rotated*: another device gave the archive a new key.
+- *Another device changed the archive's key*: paste the archive key, and this phone gets the
+  archive's current key.
 - *Signal's recovery key changed*.
 - On Android also *Choose Signal's folder*, for when Signal backs up to another folder.
 
@@ -264,8 +278,9 @@ On the phone, sign in as the same person. Inkluse finds the archive: tap *Paste 
 ## A new phone
 
 Install Inkluse, sign in, tap *Paste its archive key* (Android: *Paste the archive key*) and
-paste it, and answer the question about the old phone: *Still in use*, *Not in use any more* or
-*Lost or stolen*. Then choose the Inkluse folder in Signal again and paste Signal's recovery key.
+paste it. *This archive has 1 other device*: answer the question about the old phone, *Still in
+use*, *Not in use any more* or *Lost or stolen*; *Add this phone* waits until each device has its
+answer. Then choose the Inkluse folder in Signal again and paste Signal's recovery key.
 What the archive already holds is not uploaded again.
 
 ## Setting a phone up again
@@ -289,8 +304,8 @@ screen too.
 - Deleting the Inkluse app deletes Signal's backup folder with it (on the iPhone, where that
   folder lives inside Inkluse). Signal's backup is a second copy of all media on the phone, shown
   as Inkluse's storage.
-- iPhone: never swipe Inkluse away in the app switcher. iOS then starts no nightly run until you
-  open Inkluse again, and the archive falls behind.
+- iPhone: never swipe Inkluse away in the app switcher. During an import that stops it, and iOS
+  then starts no nightly run until you open Inkluse again, so the archive falls behind.
 - iPhone: turn off *Offload Unused Apps* (Settings → Apps → App Store). Once set up, Inkluse is
   rarely opened, and iOS may otherwise remove it when storage runs low; the archive then stops.
 - Changed Signal's recovery key? Paste the new one under Keys.
