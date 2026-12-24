@@ -27,7 +27,9 @@ import sqlite3
 import subprocess
 import sys
 import time
+import tomllib
 import traceback
+import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -41,6 +43,10 @@ from vault import OWNER, Vault  # noqa: E402
 
 # The sign-in an agent's computer uses: a machine identity the owner lets read.
 AGENT = "agent"
+# A second person on the same vault, invited by its operator (the owner), and a third who tries the
+# same invite code after it was used.
+FRIEND = "friend"
+STRANGER = "stranger"
 
 STEPS = {
     1: "Signal's folder for an invented account: three nights, the third still being written",
@@ -61,6 +67,10 @@ STEPS = {
     7: (
         "inkluse import of the same folder gives an archive with equal text, "
         "voice note, edit and media"
+    ),
+    8: (
+        "Running the vault: the operator invites a second person, who creates an archive of their "
+        "own; neither reaches the other's"
     ),
 }
 
@@ -1295,6 +1305,110 @@ def step6(p: Proof, w: World) -> None:
     )
 
 
+def tenants_of(w: World, subject: str) -> list[str]:
+    """The tenant ids the vault lists for `subject` (listTenants)."""
+    request = urllib.request.Request(
+        f"{w.vault.url}/api/v1/tenants",
+        headers={"Authorization": f"Bearer {w.vault.token(subject).read_text().strip()}"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as r:
+        return sorted(t["tenant"] for t in json.load(r)["tenants"])
+
+
+def step8(p: Proof, w: World) -> None:
+    """The operator's commands, and a second person's archive beside the owner's."""
+    owner = w.computers["owner"]
+    before = owner.run("operator", "archives").doc().get("archives", [])
+    code = p.out / "keys" / "invite"
+    r = owner.run(
+        "operator", "invite", "--quota", "1 GiB", "--days", "1", "--note", "for a friend",
+        "--to", f"file:{code}",
+    )  # fmt: skip
+    p.require(
+        8,
+        "the operator makes an invite code (operator invite)",
+        r.code == 0 and code.exists(),
+        CLI,
+        r.stdout[-300:] + r.stderr[-300:],
+    )
+
+    friend = w.computer("friend", FRIEND, vault=w.vault.url)
+    r = friend.run("operator", "archives")
+    p.check(
+        8,
+        "a sign-in that is no operator is refused the operator commands, in one line",
+        r.code == 1 and "not one of its operators" in r.stderr,
+        CLI,
+        r.stderr[-300:],
+    )
+    r = friend.run(
+        "init", "--archive-key-to", f"file:{p.out / 'keys' / 'friend-archive-key'}",
+        "--invite-from", f"file:{code}",
+    )  # fmt: skip
+    p.require(
+        8,
+        "the invite code lets a second sign-in create its own archive (init --invite-from)",
+        r.code == 0,
+        CLI,
+        r.stdout[-300:] + r.stderr[-300:],
+    )
+    friend_anchor = r.doc().get("owner_anchor")
+    stranger = w.computer("stranger", STRANGER, vault=w.vault.url)
+    r = stranger.run(
+        "init", "--archive-key-to", f"file:{p.out / 'keys' / 'stranger-archive-key'}",
+        "--invite-from", f"file:{code}",
+    )  # fmt: skip
+    p.check(
+        8,
+        "the used code creates no second archive",
+        r.code == 1 and "invite_invalid" in r.stderr,
+        VAULT,
+        r.stderr[-300:],
+    )
+
+    r = owner.run("operator", "archives")
+    rows = r.doc().get("archives", [])
+    theirs = [a for a in rows if a.get("owner_anchor") == friend_anchor]
+    p.require(
+        8,
+        "operator archives lists the new archive beside the others, with the invite's quota",
+        r.code == 0
+        and len(rows) == len(before) + 1 >= 2
+        and [a["quota_bytes"] for a in theirs] == [1 << 30],
+        CLI,
+        rows or r.stderr[-300:],
+    )
+    archive = theirs[0]["archive"]
+    r = owner.run("operator", "quota", archive, "2 GiB")
+    listed = owner.run("operator", "archives").doc().get("archives", [])
+    p.check(
+        8,
+        "operator quota gives that archive more room",
+        r.code == 0 and [a["quota_bytes"] for a in listed if a["archive"] == archive] == [2 << 30],
+        CLI,
+        r.stderr[-300:],
+    )
+
+    mine = sorted(a["archive"] for a in rows if a["archive"] != archive)
+    p.check(
+        8,
+        "the vault lists each person only their own archive",
+        tenants_of(w, OWNER) == mine and tenants_of(w, FRIEND) == [archive],
+        VAULT,
+        {"owner": tenants_of(w, OWNER), "friend": tenants_of(w, FRIEND)},
+    )
+    written = tomllib.loads((owner.dir / "state" / "archive.toml").read_text())
+    looks = w.computer("friend-looks", FRIEND, vault=w.vault.url, anchor=written["anchor"])
+    r = looks.run("status")
+    p.check(
+        8,
+        "the second person's sign-in does not reach the owner's archive",
+        r.code == 1 and "tenant_not_found" in r.stderr,
+        VAULT,
+        r.stderr[-300:],
+    )
+
+
 def summary(p: Proof) -> str:
     """The run's summary in Markdown."""
     lines = ["## End-to-end proof on invented data", ""]
@@ -1356,7 +1470,7 @@ def main() -> int:
     vault = Vault(args.image, p.out / "vault")
     order: list[tuple[int, Callable[[Proof, World], None], tuple[int, ...]]] = [
         (3, step3, ()), (4, step4, (3,)), (7, step7, (3, 4)),
-        (5, step5, (3, 4)), (6, step6, (3, 4, 5)),
+        (5, step5, (3, 4)), (6, step6, (3, 4, 5)), (8, step8, (3, 4)),
     ]  # fmt: skip
     try:
         begin = time.monotonic()
