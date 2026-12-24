@@ -140,9 +140,10 @@ for the import, which the phone apps carry.
   status screen and each notification mean and what to do, a new phone, setting a phone up
   again, things to know
 - [docs/command-line.md](docs/command-line.md): `inkluse`, its keys and configuration, reading,
-  the seatbelts, JSON for agents, the owner's commands, the daily check, exit codes
+  the seatbelts, JSON for agents, the owner's commands, running a vault, the daily check, exit
+  codes
 - [docs/self-hosting.md](docs/self-hosting.md): running a vault with Helm or a container, the
-  identity provider, operators and invites
+  identity provider, operators, inviting someone
 - [docs/trust-model.md](docs/trust-model.md): what the server, a lost phone, the computer and an
   agent get, and what is accepted
 - [docs/development.md](docs/development.md): layout, building and testing every part, CI and

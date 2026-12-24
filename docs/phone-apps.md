@@ -7,13 +7,17 @@ are the words on the screen.
 
 ## What you need
 
-- A vault to sign in to: its address, and a sign-in its identity provider accepts. The address
-  starts with `https://`; the apps refuse plain `http://` except to the phone itself, for testing.
+- A vault to sign in to: its address, and a sign-in its identity provider accepts. Both come from
+  whoever runs the vault; on a vault you run yourself, the address is its `vault.base_url`
+  ([self-hosting.md](self-hosting.md#inviting-someone)). The address starts with `https://`; the
+  apps refuse plain `http://` except to the phone itself, for testing.
 - To create an archive on a vault you do not run, the invite code its operator gave you. A sign-in
   that is one of the vault's operators needs none ([With an invite code](#with-an-invite-code)).
 - A password manager on the phone that you can copy from and paste into. Two keys go there.
-- Signal on the same phone, with its on-device backup available (Signal: *Settings → Backups →
-  On-Device Backups*).
+- A current Signal on the same phone, with its on-device backup available (Signal: *Settings →
+  Backups → On-Device Backups*). If Signal's Backups settings show no On-Device Backups, update
+  Signal from the App Store or the Play Store. Inkluse reads only this backup, which Signal writes
+  into a folder on the phone; Signal's Secure Backups are stored at Signal and are not read.
 - An iPhone on iOS 26 or later, or an Android phone on Android 8 or later with a 64-bit processor
   (arm64-v8a). 32-bit Android phones cannot install the app.
 
@@ -33,6 +37,16 @@ are the words on the screen.
   and notifies once for each newer version, *A new version of Inkluse*; the notification opens the
   release page, where you install the new APK over the old one.
 
+## A phone your employer manages
+
+A phone under an employer's device management can be set up to block what Inkluse relies on: an
+installation from TestFlight or from outside a store, apps sharing a folder in Files (Signal
+writes its backup where Inkluse reads it), or notifications. A blocked step then fails without
+saying why; the management's own settings or its administrator are the only way around it.
+Inkluse itself needs no management profile and asks for none. On an Android
+phone with a work profile, Signal and Inkluse have to be on the same side of it, since the two
+sides do not see each other's files.
+
 ## Setting up the iPhone
 
 <p align="center"><img src="images/iphone-setup.png" alt="Three iPhone screens: the server address with Sign in, the new archive key with Copy and the paste field below it, and the four steps in Signal with the field for Signal's recovery key" width="85%"></p>
@@ -51,7 +65,8 @@ which may take hours.
    manager. Then copy it there, come back to Inkluse and tap *Paste* under *Paste it back from
    your password manager*. Inkluse refuses its own copy (*That is still the copy made on this
    screen.*), so the key that passes is the one you saved. Leaving the app and coming back shows
-   the same key.
+   the same key. Every *Paste* in Inkluse is iOS's own paste button, so iOS does not ask "Allow
+   Paste" there.
 5. *A new archive will be created.* On a vault you do not run, type the code from its operator
    into *Invite code*. Tap *Create the archive*.
 6. The *Signal* screen lists four steps in Signal's own order. Do them in Signal:
@@ -64,7 +79,8 @@ which may take hours.
      manager, enter it in Signal. If you already use Signal's backups, the key is under *Settings
      → Backups → View recovery key*.
    - Tap *Back Up Now* and **stay in Signal until it says the backup is done**. In the background
-     Signal stops writing.
+     Signal stops writing. This wait is Signal writing its own backup, before Inkluse does
+     anything; for a long history with many photos and videos it can take a long time.
 7. Back in Inkluse, paste Signal's recovery key under *5. Paste Signal's recovery key here*.
 8. Inkluse waits for the backup (*Waiting for Signal's first backup…*, *Signal is still writing
    its backup…*), then shows what it found: *Here is what Signal's backup holds. Nothing has been
@@ -77,12 +93,17 @@ which may take hours.
      Paste the right one on the same screen, under *Pasted the wrong one? Paste Signal's recovery
      key again*.
    - Any other failed check stops with *Check again* and, where there is one, *Share diagnostic*.
-9. Tap *Start import*. Put the phone on the charger with Inkluse open; the screen stays on. If
-   you leave the app, iOS may let the import go on in the background and shows its progress;
-   otherwise it stops cleanly, and it continues the next time you open Inkluse or the next night.
+9. Tap *Start import*. Put the phone on the charger with Inkluse open and leave it there; the
+   screen stays on by itself, so do not lock the phone. Locking it counts as leaving the app: iOS
+   may then let the import go on in the background and shows its progress; otherwise it stops
+   cleanly, and it continues the next time you open Inkluse or the next night. Do not swipe
+   Inkluse away in the app switcher: that ends the import, and only opening Inkluse again
+   continues it.
 10. For a computer: tap the key at the top right (*Keys*), *Show the read key* (after Face ID or
-    the passcode), *Copy*, and put the read key into your password manager to carry it there
-    ([command-line.md](command-line.md)).
+    the passcode), *Copy*, and save the read key as a new item in your password manager. On the
+    computer, `inkluse` takes it from wherever its `read_key_from` setting names: the same
+    password manager's command-line tool there, or another key store you copy it into from the
+    password manager ([command-line.md](command-line.md#configure)).
 
 ## Setting up an Android phone
 
@@ -106,9 +127,9 @@ The steps are the same as on the iPhone, with these differences:
   Allow Inkluse to keep running there: on recent Android versions, turn off *Pause app activity
   if unused*.
 - While the import runs, Inkluse shows a progress bar and keeps the screen on. It runs as a
-  foreground task with a notification, so leaving the app does not stop it. Android allows such
-  a task six hours a day; if it refuses one, the import runs in short background slots and
-  continues at night or with *Continue import*.
+  foreground task with a notification, so neither leaving the app nor locking the phone stops it.
+  Android allows such a task six hours a day; if it refuses one, the import runs in short
+  background slots and continues at night or with *Continue import*.
 - *Keys* is a button on the main screen; *Show the read key* asks for the screen lock first.
 - *Licence and source* is on the first screen and under Keys.
 
@@ -224,7 +245,9 @@ A sign-in that is not one of the vault's operators creates an archive with an in
 vault's operator. Both apps have a field *Invite code* for it: on the iPhone on the step that
 creates the archive (*A new archive will be created.*), on Android on *There is no archive for this
 sign-in yet.* and again before the archive is created. A code the server does not take is said on
-the same screen, and the code can be corrected there.
+the same screen, and the code can be corrected there. The operator makes a code with `inkluse
+operator invite` ([self-hosting.md](self-hosting.md#inviting-someone)); it creates one archive,
+once, before it expires.
 
 The archive can also be created on a computer, with the vault set in `inkluse`'s configuration and
 the invite code in a file, and joined from the phone afterwards:

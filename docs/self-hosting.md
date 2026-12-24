@@ -65,11 +65,11 @@ phones:
 
 ## Operators, invites and archives
 
-- **Operators** (`auth.operator_subjects`) administer the vault: invite codes
-  (`POST /api/v1/admin/invites`), every archive's usage, quotas (`/api/v1/admin/tenants`). Being
+- **Operators** (`auth.operator_subjects`) administer the vault with `inkluse operator`: invite
+  codes, every archive's usage, quotas ([command-line.md](command-line.md#running-a-vault); the
+  routes are under `/api/v1/admin` in [`spec/api/openapi.yaml`](../spec/api/openapi.yaml)). Being
   an operator grants no access to any archive's data. An operator may create an archive without
-  an invite; it gets the quota `auth.operator_quota_bytes`. The routes are in
-  [`spec/api/openapi.yaml`](../spec/api/openapi.yaml).
+  an invite; it gets the quota `auth.operator_quota_bytes`.
 - **Everyone else** creates an archive with an invite code, typed into the phone app where the
   archive is created, or with `inkluse init --invite-from …` on a computer
   ([phone-apps.md](phone-apps.md#with-an-invite-code)).
@@ -77,6 +77,24 @@ phones:
   identity your own computers sign in with) read every archive an operator administers, as role
   reader, and nothing of anyone else's archives. This is decided on every request against the
   current lists and stored nowhere. Everyone else adds a reader with `inkluse members add`.
+
+## Inviting someone
+
+Another person needs four things from whoever runs the vault:
+
+- **A sign-in at the vault's identity provider.** How they get one is that provider's business: an
+  account you create for them, an invitation of its own, or a login it federates.
+- **An invite code.** Signed in as an operator, run `inkluse operator invite --note "<whom it is
+  for>"` and send them the line it prints. The code creates one archive, once, before it expires;
+  it sets that archive's quota.
+- **The app.** On an iPhone, a TestFlight invitation from whoever ships the build they install
+  (a build of your own: [development.md](development.md#shipping-your-own-iphone-build)); on
+  Android, the APK attached to each release.
+- **The vault's address**: exactly what `vault.base_url` says.
+
+They follow [phone-apps.md](phone-apps.md) and type the code where the app creates the archive. When
+the archive fills up, the phone says so; `inkluse operator archives` shows how full every archive
+is, and `inkluse operator quota <archive> <size>` gives one more room.
 
 ## With Helm
 
@@ -124,5 +142,5 @@ docker run -d --name inkluse-vault -p 8080:8080 \
   can keep a copy of their own archive, files included, with `inkluse mirror`
   ([command-line.md](command-line.md#copies-and-checks)).
 - When an archive reaches its quota, the vault answers 507 `quota_exceeded`, and the phone says
-  that the archive is full, with how much it holds. An operator gives it more room through
-  `/api/v1/admin/tenants`.
+  that the archive is full, with how much it holds. An operator gives it more room with
+  `inkluse operator quota`.

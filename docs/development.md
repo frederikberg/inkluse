@@ -129,8 +129,8 @@ that it covers every reason a run can end with.
 `.github/workflows/e2e.yaml`, run by every release and by hand, proves the whole product on
 invented data with no Signal account. `scripts/e2e/proof.py` drives a Signal folder from `tools/fixtures` through the
 phone library into a vault whose image is built from the commit, with Postgres and a test issuer;
-then come `inkluse` configured by nothing but the read key, the reference reader, the owner's acts
-and `inkluse import` of the same folder. The run's summary names every check, and for a failing
+then come `inkluse` configured by nothing but the read key, the reference reader, the owner's acts,
+`inkluse import` of the same folder, and a second person whom the vault's operator invites. The run's summary names every check, and for a failing
 one the code it points at. The same workflow walks the Android app on an emulator against such a
 vault and the iPhone app on the simulator.
 
