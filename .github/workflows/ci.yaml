@@ -177,7 +177,7 @@ jobs:
         with:
           python-version: "3.15"
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install
         run: uv pip install --system -e ".[dev]"
@@ -218,7 +218,7 @@ jobs:
         with:
           python-version: "3.15"
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install
         run: uv pip install --system -e ".[dev]"
@@ -300,7 +300,7 @@ jobs:
         with:
           python-version: "3.15"
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install
         run: uv pip install --system -e ".[dev]"
@@ -323,7 +323,7 @@ jobs:
     runs-on: ubuntu-latest
     # The official image at an exact release, the one the package is built with locally: a patch
     # release can ship a runtime defect another lacks, and a floating version hides which.
-    container: swift:6.2.4-noble
+    container: swift:6.4.3-noble
     defaults:
       run:
         # A container job's `run:` is `sh` otherwise, which has no pipefail.
@@ -345,8 +345,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: apps/ios/InkluseKit/.build
-          key: spm-swift-6.2.4-${{ hashFiles('apps/ios/InkluseKit/Package.swift') }}
-          restore-keys: spm-swift-6.2.4-
+          key: spm-swift-6.4.3-${{ hashFiles('apps/ios/InkluseKit/Package.swift') }}
+          restore-keys: spm-swift-6.4.3-
 
       - name: Build and test InkluseKit
         run: |
@@ -457,7 +457,7 @@ jobs:
     env:
       # The image the iPhone app package is built with.
       # renovate: datasource=docker depName=swift
-      SWIFT_IMAGE: 6.2.4-noble
+      SWIFT_IMAGE: 6.4.3-noble
     steps:
       - uses: actions/checkout@v7
 
@@ -530,7 +530,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # With the runner's shellcheck, which also reads every `run:` script.
       - name: Workflows lint
