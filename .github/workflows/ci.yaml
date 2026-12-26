@@ -323,7 +323,7 @@ jobs:
     runs-on: ubuntu-latest
     # The official image at an exact release, the one the package is built with locally: a patch
     # release can ship a runtime defect another lacks, and a floating version hides which.
-    container: swift:6.2.4-noble
+    container: swift:6.4.3-noble
     defaults:
       run:
         # A container job's `run:` is `sh` otherwise, which has no pipefail.
@@ -457,7 +457,7 @@ jobs:
     env:
       # The image the iPhone app package is built with.
       # renovate: datasource=docker depName=swift
-      SWIFT_IMAGE: 6.2.4-noble
+      SWIFT_IMAGE: 6.4.3-noble
     steps:
       - uses: actions/checkout@v7
 
