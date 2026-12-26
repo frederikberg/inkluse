@@ -3,7 +3,7 @@
 // and generates generated/ first. The build directory is -PnativeDir, by
 // default the workspace's target/debug.
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
 }
 
 kotlin {
