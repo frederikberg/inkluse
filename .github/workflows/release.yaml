@@ -453,7 +453,7 @@ jobs:
       TAG: ${{ needs.guard.outputs.tag }}
       HAS_FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' }}
       # renovate: datasource=npm depName=firebase-tools
-      FIREBASE_TOOLS_VERSION: 15.37.0
+      FIREBASE_TOOLS_VERSION: 15.39.0
     steps:
       - uses: actions/download-artifact@v8
         if: env.HAS_FIREBASE_SERVICE_ACCOUNT == 'true'
