@@ -950,6 +950,12 @@ def main() -> int:
         except WalkFailed as e:
             print(f"FAILED: {e}", file=sys.stderr)
             return 1
+        except OSError as e:
+            # The debug server is the app's own: a refused call means the app is gone, and only the
+            # device's logs say why.
+            device.record_failure("the app stopped answering", {})
+            print(f"FAILED: the app stopped answering: {e}", file=sys.stderr)
+            return 1
         finally:
             fixture.close()
     print(f"passed; {device.shots} screenshots in {args.out}")
