@@ -66,6 +66,16 @@
         "ubuntu"
       ],
       "enabled": false
+    },
+    {
+      "description": "The JDK is the one the Kotlin toolchains and the Android compile options name (jvmToolchain, sourceCompatibility): a new major moves there and in the workflows together, by hand",
+      "matchPackageNames": [
+        "java-jdk"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ],
   "customManagers": [
