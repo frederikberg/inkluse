@@ -30,9 +30,9 @@ jobs:
       checks: ${{ steps.filter.outputs.checks }}
       vendored: ${{ steps.filter.outputs.vendored }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -126,14 +126,14 @@ jobs:
     if: ${{ needs.detect.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential curl file perl protobuf-compiler
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
 
@@ -171,9 +171,9 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
 
@@ -212,9 +212,9 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
 
@@ -232,12 +232,12 @@ jobs:
     if: ${{ needs.detect.outputs.image == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Built, never pushed: publishing is release.yaml's, on a tag.
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/Dockerfile
@@ -253,9 +253,9 @@ jobs:
       # renovate: datasource=github-releases depName=helm/helm
       HELM_VERSION: v4.3.3
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
 
@@ -294,9 +294,9 @@ jobs:
       run:
         working-directory: tools/refdecrypt
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
 
@@ -323,7 +323,7 @@ jobs:
     runs-on: ubuntu-latest
     # The official image at an exact release, the one the package is built with locally: a patch
     # release can ship a runtime defect another lacks, and a floating version hides which.
-    container: swift:6.4.3-noble
+    container: swift:6.4.4-noble
     defaults:
       run:
         # A container job's `run:` is `sh` otherwise, which has no pipefail.
@@ -336,17 +336,17 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates git python3 zstd
         working-directory: /
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The workspace belongs to the runner's user and the container runs as root.
       - name: Mark the workspace safe for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/ios/InkluseKit/.build
-          key: spm-swift-6.4.3-${{ hashFiles('apps/ios/InkluseKit/Package.swift') }}
-          restore-keys: spm-swift-6.4.3-
+          key: spm-swift-6.4.4-${{ hashFiles('apps/ios/InkluseKit/Package.swift') }}
+          restore-keys: spm-swift-6.4.4-
 
       - name: Build and test InkluseKit
         run: |
@@ -383,9 +383,9 @@ jobs:
       run:
         working-directory: apps/android
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -396,16 +396,16 @@ jobs:
         working-directory: .
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/mobile/build-android.sh
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
       # Installs the SDK command-line tools and accepts the licences; Gradle fetches the platform
       # and build-tools it needs on first use.
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # The verify task runs every unit test of :app and compares each screenshot with the approved
       # one in app/src/test/screenshots (`:app:recordRoborazziDebug` records them anew on purpose).
@@ -431,7 +431,7 @@ jobs:
         run: python3 tooling/third_party_notices.py --check
 
       # On a difference: the approved picture, the new one and what changed.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: android-screenshots
@@ -439,7 +439,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: android-reports
@@ -457,18 +457,18 @@ jobs:
     env:
       # The image the iPhone app package is built with.
       # renovate: datasource=docker depName=swift
-      SWIFT_IMAGE: 6.4.3-noble
+      SWIFT_IMAGE: 6.4.4-noble
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Build the library for this runner and generate the bindings
         run: scripts/mobile/build-host.sh
@@ -528,7 +528,7 @@ jobs:
       # renovate: datasource=pypi depName=pyyaml
       PYYAML_VERSION: 6.0.5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
