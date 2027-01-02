@@ -459,7 +459,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -1633,7 +1633,7 @@ dependencies = [
  "sha3 0.12.0",
  "tar",
  "tempfile",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "tiny_http",
  "ureq",
  "zeroize",
@@ -1712,7 +1712,7 @@ dependencies = [
  "serde_json",
  "serde_json5",
  "tempfile",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "zeroize",
 ]
 
@@ -1728,7 +1728,7 @@ dependencies = [
  "prost",
  "serde_json",
  "tempfile",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "uniffi",
  "zeroize",
 ]
@@ -2022,7 +2022,7 @@ dependencies = [
  "sha2 0.11.3",
  "static_assertions",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "zerocopy",
 ]
 
@@ -2041,7 +2041,7 @@ dependencies = [
  "rand 0.9.5",
  "sha2 0.11.3",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "uuid",
  "x25519-dalek",
  "zerocopy",
@@ -2095,7 +2095,7 @@ dependencies = [
  "static_assertions",
  "strum",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "unicode-segmentation",
  "usernames",
  "uuid",
@@ -2149,7 +2149,7 @@ dependencies = [
  "signal-crypto",
  "spqr",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "uuid",
  "zerocopy",
 ]
@@ -2261,7 +2261,7 @@ dependencies = [
  "bytes",
  "derive_more",
  "futures-util",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -2814,7 +2814,7 @@ dependencies = [
  "prost-reflect",
  "prost-types",
  "protox-parse",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -2826,7 +2826,7 @@ dependencies = [
  "logos",
  "miette",
  "prost-types",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -3029,7 +3029,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -3382,7 +3382,7 @@ dependencies = [
  "sha1",
  "sha2 0.11.3",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "zeroize",
 ]
 
@@ -3462,7 +3462,7 @@ dependencies = [
  "rand_core 0.9.5",
  "sha2 0.11.3",
  "sorted-vec",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -3620,11 +3620,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.24"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+checksum = "57fbff919f794f6ba95147b59dae8081ef492bc1074df2c8b37ce353e448a76c"
 dependencies = [
- "thiserror-impl 2.0.24",
+ "thiserror-impl 2.0.31",
 ]
 
 [[package]]
@@ -3640,13 +3640,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.24"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+checksum = "297f3dfdf5dc109245ee931890ac18b1c6f7402c64f9d30f011c9130f85afe1e"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -3897,7 +3898,7 @@ dependencies = [
  "serde",
  "syn 2.0.119",
  "target-lexicon",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "toml",
  "uniffi_meta",
 ]
@@ -3988,7 +3989,7 @@ dependencies = [
  "sha2 0.11.3",
  "signal-crypto",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -4376,7 +4377,7 @@ dependencies = [
  "serde",
  "sha2 0.11.3",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -4405,7 +4406,7 @@ dependencies = [
  "sha2 0.11.3",
  "static_assertions",
  "subtle",
- "thiserror 2.0.24",
+ "thiserror 2.0.31",
  "uuid",
  "zkcredential",
 ]
