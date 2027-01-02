@@ -21,7 +21,7 @@ let package = Package(
         .library(name: "InkluseKit", targets: ["InkluseKit"])
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0")
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.4.0")
     ],
     targets: [
         .target(
