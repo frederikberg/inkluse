@@ -22,6 +22,7 @@
     "dependencies",
     "renovate"
   ],
+  "ignorePaths": ["**/node_modules/**"],
   "packageRules": [
     {
       "description": "Patch updates: no delay",

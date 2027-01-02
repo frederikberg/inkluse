@@ -21,7 +21,7 @@ from tests.support.issuer import TestIssuer
 from tests.support.world import Vault
 
 # renovate: datasource=docker depName=postgres
-POSTGRES_IMAGE = "postgres:18.1-alpine"
+POSTGRES_IMAGE = "postgres:18.7-alpine"
 
 
 @pytest.fixture(scope="session")
